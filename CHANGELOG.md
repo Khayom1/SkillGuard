@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Bound actual ZIP decompression output per member and across the archive, even when ZIP metadata understates uncompressed sizes; read archives through checked regular-file descriptors.
 - Reject ambiguous ZIP end-of-central-directory signatures and inconsistent central-directory bounds so archive comments or malformed metadata cannot make a non-empty archive appear empty.
+- Validate local ZIP headers against central-directory metadata, reject overlapping member records and data ranges that cross into the central directory, and report traversal directory entries.
 
 ### Fixes
 - Accept valid YAML block-scalar indentation/chomping indicators and preserve indented `---` content inside frontmatter descriptions.

@@ -78,6 +78,97 @@ function findEndOfCentralDirectory(buf) {
   return found;
 }
 
+function findDataDescriptorEnd(buf, offset, centralOffset, expected) {
+  const candidates = [];
+  if (
+    offset + 12 <= centralOffset &&
+    readU32(buf, offset) === expected.crc &&
+    readU32(buf, offset + 4) === expected.compressedSize &&
+    readU32(buf, offset + 8) === expected.uncompressedSize
+  ) candidates.push(offset + 12);
+  if (
+    offset + 16 <= centralOffset &&
+    readU32(buf, offset) === 0x08074b50 &&
+    readU32(buf, offset + 4) === expected.crc &&
+    readU32(buf, offset + 8) === expected.compressedSize &&
+    readU32(buf, offset + 12) === expected.uncompressedSize
+  ) candidates.push(offset + 16);
+  if (candidates.length !== 1) {
+    throw new Error('ZIP data descriptor is missing or inconsistent.');
+  }
+  return candidates[0];
+}
+
+function validateLocalRecord(buf, {
+  localHeaderOffset,
+  centralOffset,
+  nameBytes,
+  flags,
+  compression,
+  crc,
+  compressedSize,
+  uncompressedSize
+}) {
+  if (localHeaderOffset + 30 > centralOffset || readU32(buf, localHeaderOffset) !== 0x04034b50) {
+    throw new Error('ZIP local header is missing or overlaps the central directory.');
+  }
+
+  const localFlags = readU16(buf, localHeaderOffset + 6);
+  const localCompression = readU16(buf, localHeaderOffset + 8);
+  const localCrc = readU32(buf, localHeaderOffset + 14);
+  const localCompressedSize = readU32(buf, localHeaderOffset + 18);
+  const localUncompressedSize = readU32(buf, localHeaderOffset + 22);
+  const localNameLength = readU16(buf, localHeaderOffset + 26);
+  const localExtraLength = readU16(buf, localHeaderOffset + 28);
+  const localNameStart = localHeaderOffset + 30;
+  const localNameEnd = localNameStart + localNameLength;
+
+  if (localFlags !== flags) {
+    throw new Error('ZIP local header flags do not match the central directory.');
+  }
+  if (localCompression !== compression) {
+    throw new Error('ZIP local compression method does not match the central directory.');
+  }
+  if (
+    localNameLength !== nameBytes.length ||
+    localNameEnd > centralOffset ||
+    !buf.subarray(localNameStart, localNameEnd).equals(nameBytes)
+  ) {
+    throw new Error('ZIP local filename does not match the central directory.');
+  }
+
+  const dataStart = localNameEnd + localExtraLength;
+  if (dataStart > centralOffset) {
+    throw new Error('ZIP local header fields overlap the central directory.');
+  }
+
+  const hasDataDescriptor = (flags & 0x0008) !== 0;
+  if (hasDataDescriptor) {
+    if (
+      (localCrc !== 0 && localCrc !== crc) ||
+      (localCompressedSize !== 0 && localCompressedSize !== compressedSize) ||
+      (localUncompressedSize !== 0 && localUncompressedSize !== uncompressedSize)
+    ) {
+      throw new Error('ZIP local sizes do not match the central directory.');
+    }
+  } else if (
+    localCrc !== crc ||
+    localCompressedSize !== compressedSize ||
+    localUncompressedSize !== uncompressedSize
+  ) {
+    throw new Error('ZIP local sizes do not match the central directory.');
+  }
+
+  const dataEnd = dataStart + compressedSize;
+  if (dataEnd > centralOffset) {
+    throw new Error('ZIP member data overlaps the central directory.');
+  }
+  const recordEnd = hasDataDescriptor
+    ? findDataDescriptorEnd(buf, dataEnd, centralOffset, { crc, compressedSize, uncompressedSize })
+    : dataEnd;
+  return { dataStart, dataEnd, recordEnd };
+}
+
 /**
  * Read a ZIP archive into memory and return text members only.
  * Never writes extracted files to disk. Rejects traversal, symlinks (via external attrs when present),
@@ -105,12 +196,15 @@ export async function readZipTextMembers(archivePath, options = {}) {
   const skipped = [];
   let cursor = centralOffset;
   let uncompressedTotal = 0;
+  const localRanges = [];
 
   for (let index = 0; index < totalEntries; index += 1) {
     if (cursor + 46 > centralEnd || readU32(buf, cursor) !== 0x02014b50) {
       throw new Error('ZIP central directory is corrupt.');
     }
+    const flags = readU16(buf, cursor + 8);
     const compression = readU16(buf, cursor + 10);
+    const crc = readU32(buf, cursor + 16);
     const compressedSize = readU32(buf, cursor + 20);
     const uncompressedSize = readU32(buf, cursor + 24);
     const nameLen = readU16(buf, cursor + 28);
@@ -120,14 +214,32 @@ export async function readZipTextMembers(archivePath, options = {}) {
     const localHeaderOffset = readU32(buf, cursor + 42);
     const recordEnd = cursor + 46 + nameLen + extraLen + commentLen;
     if (recordEnd > centralEnd) throw new Error('ZIP central directory record exceeds its declared bounds.');
-    const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+    const nameBytes = buf.subarray(cursor + 46, cursor + 46 + nameLen);
+    const name = nameBytes.toString('utf8');
     cursor = recordEnd;
 
-    if (name.endsWith('/')) continue; // directory entry
+    const localRecord = validateLocalRecord(buf, {
+      localHeaderOffset,
+      centralOffset,
+      nameBytes,
+      flags,
+      compression,
+      crc,
+      compressedSize,
+      uncompressedSize
+    });
+    if (localRanges.some((range) =>
+      localHeaderOffset < range.end && range.start < localRecord.recordEnd
+    )) {
+      throw new Error('ZIP local file records overlap.');
+    }
+    localRanges.push({ start: localHeaderOffset, end: localRecord.recordEnd });
+
     if (!isSafeZipPath(name)) {
       skipped.push({ file: name, reason: 'Unsafe ZIP path rejected (traversal or absolute path).' });
       continue;
     }
+    if (name.endsWith('/')) continue; // directory entry
     // Unix symlink: high byte of external attrs often 0o120000 when created on Unix
     const mode = (externalAttrs >>> 16) & 0xffff;
     if ((mode & 0xf000) === 0xa000) {
@@ -146,19 +258,7 @@ export async function readZipTextMembers(archivePath, options = {}) {
       skipped.push({ file: name, reason: `Unsupported ZIP compression method ${compression}.` });
       continue;
     }
-    if (localHeaderOffset + 30 > buf.length || readU32(buf, localHeaderOffset) !== 0x04034b50) {
-      skipped.push({ file: name, reason: 'ZIP local header is corrupt.' });
-      continue;
-    }
-    const localNameLen = readU16(buf, localHeaderOffset + 26);
-    const localExtraLen = readU16(buf, localHeaderOffset + 28);
-    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
-    const dataEnd = dataStart + compressedSize;
-    if (dataEnd > buf.length) {
-      skipped.push({ file: name, reason: 'ZIP entry data extends past archive end.' });
-      continue;
-    }
-    const compressed = buf.subarray(dataStart, dataEnd);
+    const compressed = buf.subarray(localRecord.dataStart, localRecord.dataEnd);
     const remainingTotal = limits.maxUncompressedTotal - uncompressedTotal;
     if (remainingTotal <= 0) {
       skipped.push({ file: name, reason: 'ZIP uncompressed total size limit reached.' });

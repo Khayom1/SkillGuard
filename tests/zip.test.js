@@ -134,3 +134,70 @@ test('rejects central-directory size metadata that does not cover its records', 
     /end-of-central-directory|central directory/i
   );
 });
+
+
+test('rejects a local header filename that differs from the central directory', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'safe-file.txt', content: 'payload' }
+  ]);
+  const archive = await fs.readFile(archivePath);
+  archive.write('../escape.txt', 30, 'utf8');
+  await fs.writeFile(archivePath, archive);
+
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /filename.*central directory/i
+  );
+});
+
+test('rejects member data that extends into the central directory', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'payload.txt', content: 'payload' }
+  ]);
+  const archive = await fs.readFile(archivePath);
+  const eocd = archive.length - 22;
+  const centralOffset = archive.readUInt32LE(eocd + 16);
+  const dataStart = 30 + archive.readUInt16LE(26) + archive.readUInt16LE(28);
+  const oversizedCompressedSize = centralOffset - dataStart + 1;
+  archive.writeUInt32LE(oversizedCompressedSize, 18);
+  archive.writeUInt32LE(oversizedCompressedSize, centralOffset + 20);
+  await fs.writeFile(archivePath, archive);
+
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /member data overlaps the central directory/i
+  );
+});
+
+test('rejects central entries that reuse an overlapping local file record', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'duplicate.txt', content: 'first' },
+    { name: 'duplicate.txt', content: 'other' }
+  ]);
+  const archive = await fs.readFile(archivePath);
+  const eocd = archive.length - 22;
+  const centralOffset = archive.readUInt32LE(eocd + 16);
+  const firstNameLength = archive.readUInt16LE(centralOffset + 28);
+  const firstExtraLength = archive.readUInt16LE(centralOffset + 30);
+  const firstCommentLength = archive.readUInt16LE(centralOffset + 32);
+  const secondCentralOffset = centralOffset + 46 + firstNameLength + firstExtraLength + firstCommentLength;
+  archive.writeUInt32LE(0, secondCentralOffset + 42);
+  await fs.writeFile(archivePath, archive);
+
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /local file records overlap/i
+  );
+});
+
+test('reports traversal directory entries instead of silently ignoring them', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: '../escape/', content: '' }
+  ]);
+  const result = await readZipTextMembers(archivePath);
+
+  assert.equal(result.members.length, 0);
+  assert.ok(result.skipped.some((item) =>
+    item.file === '../escape/' && /unsafe ZIP path/i.test(item.reason)
+  ));
+});

@@ -12,6 +12,7 @@ skillguard ./skill-bundle.zip
 - Symlink entries are rejected
 - Entry count, compressed sizes, and actual decompressed output per member and across the whole archive are bounded, even if ZIP size metadata is understated
 - Ambiguous end-of-central-directory signatures, unsupported multi-disk/ZIP64 metadata, and inconsistent central-directory bounds are rejected
+- Local headers must match central-directory names, flags, methods, and declared sizes; overlapping local records and member data crossing into the central directory are rejected
 - Members are inflated in memory only; nothing is written to disk
 - Binary members are skipped
 
