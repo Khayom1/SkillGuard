@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Bound actual ZIP decompression output per member and across the archive, even when ZIP metadata understates uncompressed sizes; read archives through checked regular-file descriptors.
+- Reject ambiguous ZIP end-of-central-directory signatures and inconsistent central-directory bounds so archive comments or malformed metadata cannot make a non-empty archive appear empty.
 
 ### Detection
 - **SG020 tightened** — flags a mixed-script token, not an ordinary bilingual line

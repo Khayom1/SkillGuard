@@ -30,13 +30,52 @@ function isSafeZipPath(name) {
   return true;
 }
 
-function findEndOfCentralDirectory(buf) {
-  // EOCD is at least 22 bytes; comment up to 65535
-  const min = Math.max(0, buf.length - (22 + 65535));
-  for (let i = buf.length - 22; i >= min; i -= 1) {
-    if (readU32(buf, i) === 0x06054b50) return i;
+function isValidEndOfCentralDirectory(buf, offset) {
+  if (offset + 22 > buf.length) return false;
+  const commentLength = readU16(buf, offset + 20);
+  if (offset + 22 + commentLength !== buf.length) return false;
+
+  const diskNumber = readU16(buf, offset + 4);
+  const centralDirectoryDisk = readU16(buf, offset + 6);
+  const entriesOnDisk = readU16(buf, offset + 8);
+  const totalEntries = readU16(buf, offset + 10);
+  const centralSize = readU32(buf, offset + 12);
+  const centralOffset = readU32(buf, offset + 16);
+
+  // Multi-disk and ZIP64 archives are outside this bounded reader's supported format.
+  if (diskNumber !== 0 || centralDirectoryDisk !== 0 || entriesOnDisk !== totalEntries) return false;
+  if (totalEntries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) return false;
+  if (centralOffset + centralSize !== offset) return false;
+
+  if (totalEntries === 0) {
+    return offset === 0 && centralOffset === 0 && centralSize === 0;
   }
-  return -1;
+  if (centralSize < totalEntries * 46) return false;
+
+  let cursor = centralOffset;
+  for (let index = 0; index < totalEntries; index += 1) {
+    if (cursor + 46 > offset || readU32(buf, cursor) !== 0x02014b50) return false;
+    const recordEnd = cursor + 46 +
+      readU16(buf, cursor + 28) +
+      readU16(buf, cursor + 30) +
+      readU16(buf, cursor + 32);
+    if (recordEnd > offset) return false;
+    cursor = recordEnd;
+  }
+  return cursor === offset;
+}
+
+function findEndOfCentralDirectory(buf) {
+  // EOCD may be followed by a comment; validate the candidate rather than trusting
+  // the last signature, which may occur inside attacker-controlled comment bytes.
+  const min = Math.max(0, buf.length - (22 + 65535));
+  let found = -1;
+  for (let i = buf.length - 22; i >= min; i -= 1) {
+    if (readU32(buf, i) !== 0x06054b50 || !isValidEndOfCentralDirectory(buf, i)) continue;
+    if (found !== -1) return -1; // Multiple valid interpretations are ambiguous.
+    found = i;
+  }
+  return found;
 }
 
 /**
@@ -53,12 +92,14 @@ export async function readZipTextMembers(archivePath, options = {}) {
   if (buf.length < 22) throw new Error('ZIP archive is too small or corrupt.');
 
   const eocd = findEndOfCentralDirectory(buf);
-  if (eocd < 0) throw new Error('ZIP end-of-central-directory not found.');
+  if (eocd < 0) throw new Error('ZIP end-of-central-directory is missing or ambiguous.');
 
   const totalEntries = readU16(buf, eocd + 10);
+  const centralSize = readU32(buf, eocd + 12);
   const centralOffset = readU32(buf, eocd + 16);
+  const centralEnd = centralOffset + centralSize;
   if (totalEntries > limits.maxEntries) throw new Error(`ZIP has too many entries (${totalEntries} > ${limits.maxEntries}).`);
-  if (centralOffset >= buf.length) throw new Error('ZIP central directory offset is invalid.');
+  if (centralEnd !== eocd) throw new Error('ZIP central directory bounds are invalid.');
 
   const members = [];
   const skipped = [];
@@ -66,7 +107,7 @@ export async function readZipTextMembers(archivePath, options = {}) {
   let uncompressedTotal = 0;
 
   for (let index = 0; index < totalEntries; index += 1) {
-    if (cursor + 46 > buf.length || readU32(buf, cursor) !== 0x02014b50) {
+    if (cursor + 46 > centralEnd || readU32(buf, cursor) !== 0x02014b50) {
       throw new Error('ZIP central directory is corrupt.');
     }
     const compression = readU16(buf, cursor + 10);
@@ -77,8 +118,10 @@ export async function readZipTextMembers(archivePath, options = {}) {
     const commentLen = readU16(buf, cursor + 32);
     const externalAttrs = readU32(buf, cursor + 38);
     const localHeaderOffset = readU32(buf, cursor + 42);
+    const recordEnd = cursor + 46 + nameLen + extraLen + commentLen;
+    if (recordEnd > centralEnd) throw new Error('ZIP central directory record exceeds its declared bounds.');
     const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
-    cursor += 46 + nameLen + extraLen + commentLen;
+    cursor = recordEnd;
 
     if (name.endsWith('/')) continue; // directory entry
     if (!isSafeZipPath(name)) {
@@ -154,5 +197,6 @@ export async function readZipTextMembers(archivePath, options = {}) {
     members.push({ filePath: name.replace(/\\/g, '/'), content: raw.toString('utf8') });
   }
 
+  if (cursor !== centralEnd) throw new Error('ZIP central directory size does not match its entries.');
   return { members, skipped, archivePath: absolute };
 }

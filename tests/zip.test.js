@@ -6,7 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { readZipTextMembers } from '../src/zip.js';
 
-function makeZip(entries) {
+function makeZip(entries, comment = Buffer.alloc(0)) {
   const localRecords = [];
   const centralRecords = [];
   let localOffset = 0;
@@ -49,14 +49,15 @@ function makeZip(entries) {
   end.writeUInt16LE(entries.length, 10);
   end.writeUInt32LE(centralDirectory.length, 12);
   end.writeUInt32LE(localOffset, 16);
-  return Buffer.concat([...localRecords, centralDirectory, end]);
+  end.writeUInt16LE(comment.length, 20);
+  return Buffer.concat([...localRecords, centralDirectory, end, comment]);
 }
 
-async function writeArchive(t, entries) {
+async function writeArchive(t, entries, comment) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-zip-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const archivePath = path.join(directory, 'bundle.zip');
-  await fs.writeFile(archivePath, makeZip(entries));
+  await fs.writeFile(archivePath, makeZip(entries, comment));
   return archivePath;
 }
 
@@ -105,4 +106,31 @@ test('reads ZIP archives through bounded regular-file access', async (t) => {
   const linkPath = archivePath + '.link';
   await fs.symlink(archivePath, linkPath);
   await assert.rejects(() => readZipTextMembers(linkPath), /symbolic link/i);
+});
+
+test('does not mistake an EOCD signature inside a ZIP comment for the archive terminator', async (t) => {
+  const comment = Buffer.alloc(22);
+  comment.writeUInt32LE(0x06054b50, 0);
+  const archivePath = await writeArchive(t, [
+    { name: 'payload.txt', content: 'scan this payload' }
+  ], comment);
+
+  const result = await readZipTextMembers(archivePath);
+  assert.deepEqual(result.members.map((item) => item.filePath), ['payload.txt']);
+  assert.equal(result.members[0].content, 'scan this payload');
+});
+
+test('rejects central-directory size metadata that does not cover its records', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'payload.txt', content: 'scan this payload' }
+  ]);
+  const archive = await fs.readFile(archivePath);
+  const eocd = archive.length - 22;
+  archive.writeUInt32LE(archive.readUInt32LE(eocd + 12) - 1, eocd + 12);
+  await fs.writeFile(archivePath, archive);
+
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /end-of-central-directory|central directory/i
+  );
 });
