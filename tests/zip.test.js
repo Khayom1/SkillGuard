@@ -233,6 +233,12 @@ test('rejects central entries that reuse an overlapping local file record', asyn
   const firstExtraLength = archive.readUInt16LE(centralOffset + 30);
   const firstCommentLength = archive.readUInt16LE(centralOffset + 32);
   const secondCentralOffset = centralOffset + 46 + firstNameLength + firstExtraLength + firstCommentLength;
+  const firstCrc = archive.readUInt32LE(centralOffset + 16);
+  const firstCompressedSize = archive.readUInt32LE(centralOffset + 20);
+  const firstUncompressedSize = archive.readUInt32LE(centralOffset + 24);
+  archive.writeUInt32LE(firstCrc, secondCentralOffset + 16);
+  archive.writeUInt32LE(firstCompressedSize, secondCentralOffset + 20);
+  archive.writeUInt32LE(firstUncompressedSize, secondCentralOffset + 24);
   archive.writeUInt32LE(0, secondCentralOffset + 42);
   await fs.writeFile(archivePath, archive);
 
