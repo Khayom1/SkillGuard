@@ -201,3 +201,42 @@ test('reports traversal directory entries instead of silently ignoring them', as
     item.file === '../escape/' && /unsafe ZIP path/i.test(item.reason)
   ));
 });
+
+
+test('accepts valid ZIP data descriptors with and without the optional signature', async (t) => {
+  for (const withSignature of [true, false]) {
+    const archivePath = await writeArchive(t, [
+      { name: withSignature ? 'signed.txt' : 'unsigned.txt', content: 'descriptor payload' }
+    ]);
+    const original = await fs.readFile(archivePath);
+    const oldEocd = original.length - 22;
+    const oldCentralOffset = original.readUInt32LE(oldEocd + 16);
+    const compressedSize = original.readUInt32LE(oldCentralOffset + 20);
+    const uncompressedSize = original.readUInt32LE(oldCentralOffset + 24);
+    const descriptor = Buffer.alloc(withSignature ? 16 : 12);
+    const descriptorOffset = withSignature ? 4 : 0;
+
+    if (withSignature) descriptor.writeUInt32LE(0x08074b50, 0);
+    descriptor.writeUInt32LE(0, descriptorOffset);
+    descriptor.writeUInt32LE(compressedSize, descriptorOffset + 4);
+    descriptor.writeUInt32LE(uncompressedSize, descriptorOffset + 8);
+
+    const archive = Buffer.concat([
+      original.subarray(0, oldCentralOffset),
+      descriptor,
+      original.subarray(oldCentralOffset)
+    ]);
+    const newCentralOffset = oldCentralOffset + descriptor.length;
+    archive.writeUInt16LE(0x0008, 6);
+    archive.writeUInt32LE(0, 14);
+    archive.writeUInt32LE(0, 18);
+    archive.writeUInt32LE(0, 22);
+    archive.writeUInt16LE(0x0008, newCentralOffset + 8);
+    archive.writeUInt32LE(newCentralOffset, archive.length - 22 + 16);
+    await fs.writeFile(archivePath, archive);
+
+    const result = await readZipTextMembers(archivePath);
+    assert.equal(result.members.length, 1);
+    assert.equal(result.members[0].content, 'descriptor payload');
+  }
+});
