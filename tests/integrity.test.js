@@ -46,13 +46,20 @@ test('lock creation refuses symlinks rather than silently omitting them', async 
   await assert.rejects(() => createIntegrityLock(root), /cannot create a reliable lock/i);
 });
 
-test('integrity verification detects file permission changes', async (t) => {
+test('integrity verification detects write-permission changes', async (t) => {
   const root = await fixture(t);
   const script = path.join(root, 'scripts', 'run.sh');
   await fs.chmod(script, 0o755);
   const lock = await createIntegrityLock(root);
-  await fs.chmod(script, 0o644);
-  const result = await verifyIntegrityLock(root, lock);
+  let result;
+  try {
+    // Windows exposes the read-only attribute rather than POSIX execute bits.
+    await fs.chmod(script, 0o444);
+    result = await verifyIntegrityLock(root, lock);
+  } finally {
+    // Keep temporary-directory cleanup reliable on Windows.
+    await fs.chmod(script, 0o755);
+  }
   assert.equal(result.valid, false);
   assert.equal(result.summary.changed, 1);
 });
