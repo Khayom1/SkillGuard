@@ -65,6 +65,26 @@ function decodeZipName(nameBytes, flags) {
   return nameBytes.toString('ascii');
 }
 
+function validateExtraFields(extraBytes, location) {
+  let cursor = 0;
+  while (cursor < extraBytes.length) {
+    if (cursor + 4 > extraBytes.length) {
+      throw new Error(`ZIP ${location} extra fields are malformed.`);
+    }
+    const headerId = readU16(extraBytes, cursor);
+    const dataLength = readU16(extraBytes, cursor + 2);
+    const dataStart = cursor + 4;
+    const dataEnd = dataStart + dataLength;
+    if (dataEnd > extraBytes.length) {
+      throw new Error(`ZIP ${location} extra fields are malformed.`);
+    }
+    if (headerId === 0x7075) {
+      throw new Error(`ZIP ${location} uses an unsupported Unicode Path extra field.`);
+    }
+    cursor = dataEnd;
+  }
+}
+
 function normalizeZipPath(name) {
   const normalized = name.normalize('NFC').replace(/\\/g, '/');
   if (!isSafeZipPath(normalized)) return null;
@@ -76,28 +96,33 @@ function normalizeZipPath(name) {
 
 function registerZipPath(zipPath, seenPaths) {
   const { filePath, isDirectory } = zipPath;
-  if (seenPaths.has(filePath)) {
-    throw new Error(`ZIP contains duplicate normalized member path "${filePath}".`);
+  // Lowercase after NFC normalization prevents distinct archive names from
+  // collapsing onto one path when extracted on a case-insensitive filesystem.
+  const collisionKey = filePath.toLowerCase().normalize('NFC');
+  const existing = seenPaths.get(collisionKey);
+  if (existing) {
+    throw new Error(`ZIP contains duplicate normalized member path "${filePath}" (case-insensitive collision with "${existing.filePath}").`);
   }
 
-  const segments = filePath.split('/');
+  const segments = collisionKey.split('/');
   for (let index = 1; index < segments.length; index += 1) {
     const ancestor = segments.slice(0, index).join('/');
-    if (seenPaths.get(ancestor) === 'file') {
-      throw new Error(`ZIP member path conflicts with file "${ancestor}".`);
+    const ancestorEntry = seenPaths.get(ancestor);
+    if (ancestorEntry?.kind === 'file') {
+      throw new Error(`ZIP member path conflicts with file "${ancestorEntry.filePath}".`);
     }
   }
 
   if (!isDirectory) {
-    const descendantPrefix = `${filePath}/`;
-    for (const existingPath of seenPaths.keys()) {
+    const descendantPrefix = `${collisionKey}/`;
+    for (const [existingPath, existingEntry] of seenPaths) {
       if (existingPath.startsWith(descendantPrefix)) {
-        throw new Error(`ZIP file path conflicts with existing descendant "${existingPath}".`);
+        throw new Error(`ZIP file path conflicts with existing descendant "${existingEntry.filePath}".`);
       }
     }
   }
 
-  seenPaths.set(filePath, isDirectory ? 'directory' : 'file');
+  seenPaths.set(collisionKey, { filePath, kind: isDirectory ? 'directory' : 'file' });
 }
 
 function isValidEndOfCentralDirectory(buf, offset) {
@@ -207,10 +232,12 @@ function validateLocalRecord(buf, {
     throw new Error('ZIP local filename does not match the central directory.');
   }
 
-  const dataStart = localNameEnd + localExtraLength;
-  if (dataStart > centralOffset) {
+  const localExtraEnd = localNameEnd + localExtraLength;
+  if (localExtraEnd > centralOffset) {
     throw new Error('ZIP local header fields overlap the central directory.');
   }
+  validateExtraFields(buf.subarray(localNameEnd, localExtraEnd), 'local header');
+  const dataStart = localExtraEnd;
 
   const hasDataDescriptor = (flags & 0x0008) !== 0;
   if (hasDataDescriptor) {
@@ -285,7 +312,12 @@ export async function readZipTextMembers(archivePath, options = {}) {
     const localHeaderOffset = readU32(buf, cursor + 42);
     const recordEnd = cursor + 46 + nameLen + extraLen + commentLen;
     if (recordEnd > centralEnd) throw new Error('ZIP central directory record exceeds its declared bounds.');
-    const nameBytes = buf.subarray(cursor + 46, cursor + 46 + nameLen);
+    const nameStart = cursor + 46;
+    const nameEnd = nameStart + nameLen;
+    const extraStart = nameEnd;
+    const extraEnd = extraStart + extraLen;
+    validateExtraFields(buf.subarray(extraStart, extraEnd), 'central directory');
+    const nameBytes = buf.subarray(nameStart, nameEnd);
     const name = decodeZipName(nameBytes, flags);
     const zipPath = normalizeZipPath(name);
     cursor = recordEnd;

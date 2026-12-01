@@ -14,7 +14,8 @@ skillguard ./skill-bundle.zip
 - Ambiguous end-of-central-directory signatures, unsupported multi-disk/ZIP64 metadata, and inconsistent central-directory bounds are rejected
 - Local headers must match central-directory names, flags, methods, and declared sizes; overlapping local records and member data crossing into the central directory are rejected
 - Filenames marked as UTF-8 are decoded strictly; malformed UTF-8 and non-ASCII legacy names without the UTF-8 flag are rejected rather than silently mis-decoded
-- Member paths are normalized for slash direction, dot segments, and Unicode NFC; duplicate normalized paths and file/directory prefix collisions reject the archive as ambiguous
+- Member paths are normalized for slash direction, dot segments, and Unicode NFC; duplicate paths, case-insensitive lowercase-normalized collisions, and file/directory prefix collisions reject the archive as ambiguous
+- Malformed ZIP extra-field records and Unicode Path (0x7075) extra fields are rejected so extractor-specific filename overrides cannot make scanned paths differ from extracted paths
 - Each text member's actual decompressed length and CRC-32 are checked against ZIP metadata before it is returned; mismatches are reported as skipped input
 - CRC-32 is a ZIP consistency check, not cryptographic authentication; it does not establish archive provenance or protect against an attacker who can recompute the checksum.
 - Members are inflated in memory only; nothing is written to disk

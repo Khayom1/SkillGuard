@@ -17,6 +17,15 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+function makeExtraField(id, data) {
+  const value = Buffer.from(data);
+  const field = Buffer.alloc(4 + value.length);
+  field.writeUInt16LE(id, 0);
+  field.writeUInt16LE(value.length, 2);
+  value.copy(field, 4);
+  return field;
+}
+
 function makeZip(entries, comment = Buffer.alloc(0)) {
   const localRecords = [];
   const centralRecords = [];
@@ -25,12 +34,14 @@ function makeZip(entries, comment = Buffer.alloc(0)) {
   for (const entry of entries) {
     const name = entry.nameBytes ? Buffer.from(entry.nameBytes) : Buffer.from(entry.name, 'utf8');
     const flags = entry.flags ?? 0;
+    const localExtra = Buffer.from(entry.localExtra ?? []);
+    const centralExtra = Buffer.from(entry.centralExtra ?? []);
     const raw = Buffer.from(entry.content);
     const compressed = zlib.deflateRawSync(raw);
     const crc = crc32(raw);
     const declaredSize = entry.declaredSize ?? raw.length;
 
-    const local = Buffer.alloc(30 + name.length);
+    const local = Buffer.alloc(30 + name.length + localExtra.length);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(flags, 6);
@@ -39,10 +50,12 @@ function makeZip(entries, comment = Buffer.alloc(0)) {
     local.writeUInt32LE(compressed.length, 18);
     local.writeUInt32LE(declaredSize, 22);
     local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(localExtra.length, 28);
     name.copy(local, 30);
+    localExtra.copy(local, 30 + name.length);
     localRecords.push(local, compressed);
 
-    const central = Buffer.alloc(46 + name.length);
+    const central = Buffer.alloc(46 + name.length + centralExtra.length);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(0x0314, 4);
     central.writeUInt16LE(20, 6);
@@ -52,8 +65,10 @@ function makeZip(entries, comment = Buffer.alloc(0)) {
     central.writeUInt32LE(compressed.length, 20);
     central.writeUInt32LE(declaredSize, 24);
     central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(centralExtra.length, 30);
     central.writeUInt32LE(localOffset, 42);
     name.copy(central, 46);
+    centralExtra.copy(central, 46 + name.length);
     centralRecords.push(central);
 
     localOffset += local.length + compressed.length;
@@ -351,6 +366,79 @@ test('rejects file and descendant path collisions in ZIP archives', async (t) =>
     () => readZipTextMembers(archivePath),
     /conflicts with file/i
   );
+});
+
+
+test('rejects case-insensitive duplicate ZIP member paths', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'Readme.md', content: 'first' },
+    { name: 'README.MD', content: 'second' }
+  ]);
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /duplicate normalized member path.*case-insensitive collision/i
+  );
+});
+
+test('rejects file and descendant collisions when path casing differs', async (t) => {
+  for (const entries of [
+    [
+      { name: 'Assets', content: 'file' },
+      { name: 'assets/child.txt', content: 'child' }
+    ],
+    [
+      { name: 'assets/child.txt', content: 'child' },
+      { name: 'ASSETS', content: 'file' }
+    ]
+  ]) {
+    const archivePath = await writeArchive(t, entries);
+    await assert.rejects(
+      () => readZipTextMembers(archivePath),
+      /conflicts with (file|existing descendant)/i
+    );
+  }
+});
+
+test('allows differently-cased sibling names under the same directory', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'Assets/one.txt', content: 'one' },
+    { name: 'assets/two.txt', content: 'two' }
+  ]);
+  const result = await readZipTextMembers(archivePath);
+  assert.deepEqual(result.members.map((item) => item.filePath), ['Assets/one.txt', 'assets/two.txt']);
+});
+
+test('rejects Unicode Path extra fields in local and central ZIP headers', async (t) => {
+  const originalName = Buffer.from('safe.txt', 'ascii');
+  const unicodeName = Buffer.from('../escape.txt', 'utf8');
+  const data = Buffer.alloc(5 + unicodeName.length);
+  data.writeUInt8(1, 0);
+  data.writeUInt32LE(crc32(originalName), 1);
+  unicodeName.copy(data, 5);
+  const unicodePathExtra = makeExtraField(0x7075, data);
+
+  for (const location of ['localExtra', 'centralExtra']) {
+    const archivePath = await writeArchive(t, [
+      { name: 'safe.txt', content: 'payload', [location]: unicodePathExtra }
+    ]);
+    await assert.rejects(
+      () => readZipTextMembers(archivePath),
+      /unsupported Unicode Path extra field/i
+    );
+  }
+});
+
+test('rejects malformed extra-field records in local and central ZIP headers', async (t) => {
+  const malformed = Buffer.from([0x34, 0x12, 0x08, 0x00, 0x01]);
+  for (const location of ['localExtra', 'centralExtra']) {
+    const archivePath = await writeArchive(t, [
+      { name: 'safe.txt', content: 'payload', [location]: malformed }
+    ]);
+    await assert.rejects(
+      () => readZipTextMembers(archivePath),
+      /extra fields are malformed/i
+    );
+  }
 });
 
 test('accepts valid ZIP data descriptors with and without the optional signature', async (t) => {
