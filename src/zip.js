@@ -308,7 +308,7 @@ export async function readZipTextMembers(archivePath, options = {}) {
     localRanges.push({ start: localHeaderOffset, end: localRecord.recordEnd });
 
     if (!zipPath) {
-      skipped.push({ file: name, reason: 'Unsafe or empty ZIP path rejected (traversal or absolute path).' });
+      skipped.push({ file: name, reason: 'Unsafe ZIP path rejected (empty, traversal or absolute path).' });
       continue;
     }
     registerZipPath(zipPath, normalizedPaths);
