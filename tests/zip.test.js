@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { readZipTextMembers } from '../src/zip.js';
+
+function makeZip(entries) {
+  const localRecords = [];
+  const centralRecords = [];
+  let localOffset = 0;
+
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, 'utf8');
+    const raw = Buffer.from(entry.content);
+    const compressed = zlib.deflateRawSync(raw);
+    const declaredSize = entry.declaredSize ?? raw.length;
+
+    const local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(declaredSize, 22);
+    local.writeUInt16LE(name.length, 26);
+    name.copy(local, 30);
+    localRecords.push(local, compressed);
+
+    const central = Buffer.alloc(46 + name.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(0x0314, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(declaredSize, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(localOffset, 42);
+    name.copy(central, 46);
+    centralRecords.push(central);
+
+    localOffset += local.length + compressed.length;
+  }
+
+  const centralDirectory = Buffer.concat(centralRecords);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralDirectory.length, 12);
+  end.writeUInt32LE(localOffset, 16);
+  return Buffer.concat([...localRecords, centralDirectory, end]);
+}
+
+async function writeArchive(t, entries) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-zip-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const archivePath = path.join(directory, 'bundle.zip');
+  await fs.writeFile(archivePath, makeZip(entries));
+  return archivePath;
+}
+
+test('bounds decompressed ZIP output when the declared member size is understated', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'payload.txt', content: Buffer.alloc(1024, 0x41), declaredSize: 0 }
+  ]);
+  const result = await readZipTextMembers(archivePath, {
+    maxUncompressedFile: 128,
+    maxUncompressedTotal: 512
+  });
+
+  assert.equal(result.members.length, 0);
+  assert.ok(result.skipped.some((item) =>
+    item.file === 'payload.txt' && /entry exceeds size limits/i.test(item.reason)
+  ));
+});
+
+test('enforces aggregate decompressed output limits using actual member sizes', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'first.txt', content: '123456', declaredSize: 0 },
+    { name: 'second.txt', content: 'abcdef', declaredSize: 0 }
+  ]);
+  const result = await readZipTextMembers(archivePath, {
+    maxUncompressedFile: 10,
+    maxUncompressedTotal: 10
+  });
+
+  assert.deepEqual(result.members.map((item) => item.filePath), ['first.txt']);
+  assert.equal(result.members[0].content, '123456');
+  assert.ok(result.skipped.some((item) =>
+    item.file === 'second.txt' && /total size limit/i.test(item.reason)
+  ));
+});
+
+test('reads ZIP archives through bounded regular-file access', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'safe.txt', content: 'safe content' }
+  ]);
+  const size = (await fs.stat(archivePath)).size;
+  await assert.rejects(
+    () => readZipTextMembers(archivePath, { maxArchiveBytes: size - 1 }),
+    /max archive size/i
+  );
+
+  const linkPath = archivePath + '.link';
+  await fs.symlink(archivePath, linkPath);
+  await assert.rejects(() => readZipTextMembers(linkPath), /symbolic link/i);
+});

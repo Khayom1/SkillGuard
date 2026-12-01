@@ -1,7 +1,7 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
+import { readRegularFile } from './safe-fs.js';
 
 const inflateRaw = promisify(zlib.inflateRaw);
 
@@ -47,12 +47,9 @@ function findEndOfCentralDirectory(buf) {
 export async function readZipTextMembers(archivePath, options = {}) {
   const limits = { ...DEFAULTS, ...options };
   const absolute = path.resolve(archivePath);
-  const stat = await fs.lstat(absolute);
-  if (stat.isSymbolicLink()) throw new Error('Refusing to read a ZIP through a symbolic link.');
-  if (!stat.isFile()) throw new Error('ZIP path must be a regular file.');
-  if (stat.size > limits.maxArchiveBytes) throw new Error(`ZIP exceeds max archive size (${limits.maxArchiveBytes} bytes).`);
-
-  const buf = Buffer.from(await fs.readFile(absolute));
+  const archive = await readRegularFile(absolute, { maxBytes: limits.maxArchiveBytes, allowedRoot: options.allowedRoot });
+  if (archive.oversized) throw new Error(`ZIP exceeds max archive size (${limits.maxArchiveBytes} bytes).`);
+  const buf = archive.bytes;
   if (buf.length < 22) throw new Error('ZIP archive is too small or corrupt.');
 
   const eocd = findEndOfCentralDirectory(buf);
@@ -119,19 +116,35 @@ export async function readZipTextMembers(archivePath, options = {}) {
       continue;
     }
     const compressed = buf.subarray(dataStart, dataEnd);
-    let raw;
-    try {
-      raw = compression === 0 ? Buffer.from(compressed) : await inflateRaw(compressed);
-    } catch {
-      skipped.push({ file: name, reason: 'ZIP entry failed to decompress.' });
+    const remainingTotal = limits.maxUncompressedTotal - uncompressedTotal;
+    if (remainingTotal <= 0) {
+      skipped.push({ file: name, reason: 'ZIP uncompressed total size limit reached.' });
       continue;
     }
-    if (raw.length !== uncompressedSize && uncompressedSize !== 0) {
-      // Some writers leave size 0 in local header; still bound by maxUncompressedFile via inflate output length
-      if (raw.length > limits.maxUncompressedFile) {
-        skipped.push({ file: name, reason: 'Decompressed ZIP entry exceeds size limit.' });
-        continue;
+    const outputLimit = Math.min(limits.maxUncompressedFile, remainingTotal);
+    let raw;
+    try {
+      raw = compression === 0
+        ? Buffer.from(compressed)
+        : await inflateRaw(compressed, { maxOutputLength: outputLimit });
+    } catch (error) {
+      if (error?.code === 'ERR_BUFFER_TOO_LARGE') {
+        const reason = remainingTotal <= limits.maxUncompressedFile
+          ? 'ZIP uncompressed total size limit reached.'
+          : 'ZIP entry exceeds size limits.';
+        skipped.push({ file: name, reason });
+      } else {
+        skipped.push({ file: name, reason: 'ZIP entry failed to decompress.' });
       }
+      continue;
+    }
+    if (raw.length > limits.maxUncompressedFile) {
+      skipped.push({ file: name, reason: 'Decompressed ZIP entry exceeds size limit.' });
+      continue;
+    }
+    if (raw.length > remainingTotal) {
+      skipped.push({ file: name, reason: 'ZIP uncompressed total size limit reached.' });
+      continue;
     }
     uncompressedTotal += raw.length;
     if (raw.includes(0)) {

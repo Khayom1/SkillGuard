@@ -10,7 +10,7 @@ skillguard ./skill-bundle.zip
 
 - Path traversal (`../`) and absolute paths are rejected
 - Symlink entries are rejected
-- Entry count and compressed/uncompressed sizes are bounded
+- Entry count, compressed sizes, and actual decompressed output per member and across the whole archive are bounded, even if ZIP size metadata is understated
 - Members are inflated in memory only; nothing is written to disk
 - Binary members are skipped
 

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Bound actual ZIP decompression output per member and across the archive, even when ZIP metadata understates uncompressed sizes; read archives through checked regular-file descriptors.
+
 ### Detection
 - **SG020 tightened** — flags a mixed-script token, not an ordinary bilingual line
 - **Multilingual overrides** — Russian, Tajik, Spanish and Chinese instruction-override and prompt-extraction patterns
