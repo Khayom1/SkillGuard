@@ -126,6 +126,32 @@ test('rejects ZIP members whose CRC32 metadata does not match decompressed conte
   ));
 });
 
+test('counts decompressed bytes from CRC-rejected members against the archive limit', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'bad-checksum.txt', content: '123456' },
+    { name: 'second.txt', content: 'abcdef' }
+  ]);
+  const archive = await fs.readFile(archivePath);
+  const eocd = archive.length - 22;
+  const centralOffset = archive.readUInt32LE(eocd + 16);
+  const incorrectCrc = (archive.readUInt32LE(centralOffset + 16) ^ 0xffffffff) >>> 0;
+  archive.writeUInt32LE(incorrectCrc, 14);
+  archive.writeUInt32LE(incorrectCrc, centralOffset + 16);
+  await fs.writeFile(archivePath, archive);
+
+  const result = await readZipTextMembers(archivePath, {
+    maxUncompressedFile: 10,
+    maxUncompressedTotal: 10
+  });
+  assert.equal(result.members.length, 0);
+  assert.ok(result.skipped.some((item) =>
+    item.file === 'bad-checksum.txt' && /CRC32 checksum/i.test(item.reason)
+  ));
+  assert.ok(result.skipped.some((item) =>
+    item.file === 'second.txt' && /total size limit/i.test(item.reason)
+  ));
+});
+
 test('rejects ZIP members whose decompressed length differs from metadata', async (t) => {
   const archivePath = await writeArchive(t, [
     { name: 'size.txt', content: 'declared size must match' }
