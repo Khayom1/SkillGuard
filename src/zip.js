@@ -42,11 +42,24 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const WINDOWS_INVALID_FILENAME_CHARS = /[\u0000-\u001f<>:"|?*]/u;
+const WINDOWS_RESERVED_DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[1-9¹²³]|LPT[1-9¹²³])$/iu;
+
 function isSafeZipPath(name) {
   if (!name || typeof name !== 'string') return false;
   const normalized = name.replace(/\\/g, '/');
   if (normalized.startsWith('/') || normalized.includes('\0')) return false;
-  if (normalized.split('/').some((part) => part === '..')) return false;
+  const segments = normalized.split('/');
+  if (segments.some((segment) => {
+    if (segment === '..') return true;
+    if (!segment || segment === '.') return false;
+    // Win32 removes trailing dots/spaces and treats device basenames as reserved,
+    // even when an extension is present. Reject names whose extracted path could
+    // therefore differ from the path SkillGuard analyzed.
+    if (/[. ]$/u.test(segment) || WINDOWS_INVALID_FILENAME_CHARS.test(segment)) return true;
+    const deviceName = segment.split('.', 1)[0].replace(/[ .]+$/u, '');
+    return WINDOWS_RESERVED_DEVICE_NAME.test(deviceName);
+  })) return false;
   if (/^[A-Za-z]:/.test(normalized)) return false;
   return true;
 }

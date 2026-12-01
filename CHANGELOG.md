@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Validate local ZIP headers against central-directory metadata, reject overlapping member records and data ranges that cross into the central directory, and report traversal directory entries.
 - Verify each decompressed ZIP member's actual byte length and CRC-32 against its metadata; count decompressed bytes toward archive limits even when integrity validation rejects a member.
 - Reject malformed UTF-8 ZIP names, unsupported non-ASCII legacy names, duplicate paths after separator/dot/Unicode normalization, case-insensitive path collisions, file/directory path collisions, malformed extra-field records, and Unicode Path extra fields that could override filenames during extraction.
+- Skip ZIP member paths that are ambiguous on Windows, including trailing dots/spaces, reserved device basenames, Win32-forbidden characters, and alternate data stream colons.
 
 ### Fixes
 - Accept valid YAML block-scalar indentation/chomping indicators and preserve indented `---` content inside frontmatter descriptions.
