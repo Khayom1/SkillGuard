@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from './version.js';
 import { analyzeFile, createReport } from './analyze.js';
-import { collectFiles } from './files.js';
+import { collectFiles, MAX_DIRECTORY_ENTRIES, MAX_DIRECTORY_ENTRIES_LIMIT } from './files.js';
 import { formatText, toMarkdown, toSarif } from './reporters.js';
 import { SEVERITY_ORDER } from './rules.js';
 import { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
@@ -30,6 +30,7 @@ SCAN OPTIONS
   --max-files <number>        Maximum files to inspect (default: 5000)
   --max-file-bytes <number>   Skip larger text files (default: 1048576)
   --max-directories <number>  Maximum directories to visit (default: 10000)
+  --max-entries <number>      Maximum directory entries (default: 100000; hard max: 1000000)
   --max-depth <number>        Maximum directory depth (default: 40)
   --allow-skipped             Exit successfully even when some files were skipped
   --baseline <file>           Suppress findings listed in a baseline file
@@ -79,6 +80,7 @@ function parseArgs(argv) {
     maxFiles: 5000,
     maxFileBytes: 1024 * 1024,
     maxDirectories: 10000,
+    maxEntries: MAX_DIRECTORY_ENTRIES,
     maxDepth: 40,
     allowSkipped: false,
     color: process.stdout.isTTY === true,
@@ -102,6 +104,7 @@ function parseArgs(argv) {
     else if (arg === '--max-files') result.maxFiles = Number(next());
     else if (arg === '--max-file-bytes') result.maxFileBytes = Number(next());
     else if (arg === '--max-directories') result.maxDirectories = Number(next());
+    else if (arg === '--max-entries') result.maxEntries = Number(next());
     else if (arg === '--max-depth') result.maxDepth = Number(next());
     else if (arg === '--allow-skipped') result.allowSkipped = true;
     else if (arg === '--baseline') result.baseline = next();
@@ -118,6 +121,7 @@ function parseArgs(argv) {
   if (!Number.isInteger(result.maxFiles) || result.maxFiles < 1) throw new Error('--max-files must be a positive integer.');
   if (!Number.isInteger(result.maxFileBytes) || result.maxFileBytes < 1) throw new Error('--max-file-bytes must be a positive integer.');
   if (!Number.isInteger(result.maxDirectories) || result.maxDirectories < 1) throw new Error('--max-directories must be a positive integer.');
+  if (!Number.isSafeInteger(result.maxEntries) || result.maxEntries < 1 || result.maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT) throw new Error(`--max-entries must be a positive safe integer no greater than ${MAX_DIRECTORY_ENTRIES_LIMIT}.`);
   if (!Number.isInteger(result.maxDepth) || result.maxDepth < 0) throw new Error('--max-depth must be a non-negative integer.');
   if (result.command === 'verify' && result.format === 'sarif') throw new Error('SARIF format is available for scan reports only.');
   return result;
@@ -218,7 +222,13 @@ async function runLock(options) {
   const root = path.resolve(options.paths[0] ?? '.');
   if (!(await fs.stat(root)).isDirectory()) throw new Error('The lock command expects a skill directory.');
   const output = path.resolve(options.output ?? path.join(root, '.skillguard.lock.json'));
-  const lock = await createIntegrityLock(root, { maxFiles: options.maxFiles, exclude: [output] });
+  const lock = await createIntegrityLock(root, {
+    maxFiles: options.maxFiles,
+    maxDirectories: options.maxDirectories,
+    maxDepth: options.maxDepth,
+    maxEntries: options.maxEntries,
+    exclude: [output]
+  });
   if (!lock.files.length) throw new Error('No files found to include in the integrity lock.');
   await fs.mkdir(path.dirname(output), { recursive: true });
   await writeOutput(output, JSON.stringify(lock, null, 2));
@@ -240,7 +250,15 @@ async function runVerify(options) {
     return 2;
   }
   let result;
-  try { result = await verifyIntegrityLock(root, lock, { maxFiles: options.maxFiles, exclude: [lockPath] }); }
+  try {
+    result = await verifyIntegrityLock(root, lock, {
+      maxFiles: options.maxFiles,
+      maxDirectories: options.maxDirectories,
+      maxDepth: options.maxDepth,
+      maxEntries: options.maxEntries,
+      exclude: [lockPath]
+    });
+  }
   catch (error) { process.stderr.write(`SkillGuard: ${error.message}\n`); return 2; }
   const rendered = options.format === 'json' ? JSON.stringify(result, null, 2) : [
     `SkillGuard integrity verification: ${result.valid ? 'MATCH' : 'DRIFT DETECTED'}`,

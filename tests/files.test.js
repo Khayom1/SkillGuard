@@ -66,6 +66,35 @@ test('limits directory traversal during skill discovery', async (t) => {
 
 test('rejects invalid traversal limits', async () => {
   await assert.rejects(() => collectFiles(['.'], { maxDirectories: 0 }), /limits must be positive/i);
+  await assert.rejects(() => collectFiles(['.'], { maxEntries: 0 }), /maxEntries/i);
+  await assert.rejects(() => collectFiles(['.'], { maxEntries: 1000001 }), /maxEntries/i);
+});
+
+test('bounds directory enumeration and discards a partial listing when the entry budget is exceeded', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-entry-limit-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'SKILL.md'), '---\nname: bounded\ndescription: Bounded skill.\n---\n');
+  for (const name of ['a.md', 'b.md', 'c.md', 'd.md']) {
+    await fs.writeFile(path.join(root, name), '# content');
+  }
+
+  const result = await collectFiles([root], { maxEntries: 3 });
+  assert.equal(result.files.length, 0);
+  assert.equal(result.skipped.length, 1);
+  assert.match(result.skipped[0].reason, /Directory entry limit.*3/);
+});
+
+test('bounds directory entries while discovering nested skills', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-discovery-entry-limit-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  for (const name of ['alpha', 'beta', 'gamma', 'delta']) {
+    await fs.mkdir(path.join(root, name));
+  }
+
+  const result = await collectFiles([root], { maxEntries: 3 });
+  assert.equal(result.files.length, 0);
+  assert.equal(result.skipped.length, 1);
+  assert.match(result.skipped[0].reason, /Directory entry limit.*3/);
 });
 
 test('handles empty files and Unicode filenames without crashing', async (t) => {

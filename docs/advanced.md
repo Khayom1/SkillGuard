@@ -2,6 +2,17 @@
 
 All advanced features remain **offline** and **never execute** scanned content.
 
+## Bounded filesystem discovery
+
+Filesystem traversal uses asynchronous directory handles instead of materializing an unbounded directory listing. Entries are sorted only after a directory has been read completely within the configured budget, preserving deterministic processing for directories that fit.
+
+- `--max-entries` defaults to `100000` directory entries per filesystem collection operation
+- The configurable hard maximum is `1000000` entries
+- The limit applies to normal scans and integrity lock creation/verification; ZIP archives use their separate archive-member limits
+- If a directory exceeds the remaining budget, its partial listing is discarded, the directory and remaining paths are reported as skipped, and the scan/lock operation remains incomplete
+
+Do not use `--allow-skipped` to treat an entry-limited scan as complete.
+
 ## Safe ZIP ingestion
 
 ```bash

@@ -60,6 +60,9 @@ test('CLI accepts directory traversal limits and rejects invalid values', () => 
   const invalid = run(['--max-directories', '0']);
   assert.equal(invalid.status, 2);
   assert.match(invalid.stderr, /--max-directories/i);
+  const invalidEntries = run(['--max-entries', '0']);
+  assert.equal(invalidEntries.status, 2);
+  assert.match(invalidEntries.stderr, /--max-entries/i);
 });
 
 test('fails closed when a scan skips files unless explicitly allowed', async (t) => {
@@ -82,6 +85,26 @@ test('fails closed when a scan skips files unless explicitly allowed', async (t)
   assert.equal(permissive.status, 0, permissive.stderr);
   const permissiveReport = JSON.parse(permissive.stdout);
   assert.equal(permissiveReport.summary.complete, false);
+});
+
+test('CLI applies directory-entry limits to integrity lock creation and verification', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-lock-entry-limit-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const skill = path.join(temp, 'skill');
+  await fs.mkdir(skill);
+  await fs.writeFile(path.join(skill, 'SKILL.md'), '---\nname: demo-skill\ndescription: Demo skill.\n---\n');
+  await fs.writeFile(path.join(skill, 'reference.md'), '# reference');
+
+  const limitedLock = run(['lock', skill, '--max-entries', '1']);
+  assert.equal(limitedLock.status, 2);
+  assert.match(limitedLock.stderr, /Cannot create a reliable lock/i);
+
+  const lock = run(['lock', skill]);
+  assert.equal(lock.status, 0, lock.stderr);
+
+  const limitedVerify = run(['verify', skill, '--max-entries', '2']);
+  assert.equal(limitedVerify.status, 2);
+  assert.match(limitedVerify.stderr, /Cannot create a reliable lock/i);
 });
 
 test('CLI refuses symbolic-link integrity lock inputs', async (t) => {

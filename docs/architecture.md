@@ -28,7 +28,7 @@ CLI
 | Module | Responsibility |
 |--------|----------------|
 | `src/cli.js` | CLI parsing, command orchestration, severity thresholds, incomplete-scan exit behavior |
-| `src/files.js` | Bounded directory discovery and collection of supported text files |
+| `src/files.js` | Streaming, entry-bounded directory discovery and collection of supported text files |
 | `src/safe-fs.js` | File-descriptor-based reads with symlink and mutation checks |
 | `src/frontmatter.js` | Lightweight required-field checks for Agent Skills metadata (not a full YAML parser) |
 | `src/scanner.js` | Stateless content analysis and report aggregation |

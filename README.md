@@ -225,6 +225,7 @@ Run `verify` immediately before installation or deployment.
 | `--max-files N`        | `5000`  | Maximum files inspected |
 | `--max-file-bytes N`   | `1048576` | Maximum bytes per file |
 | `--max-directories N`  | `10000` | Maximum directories visited |
+| `--max-entries N`      | `100000` | Maximum directory entries enumerated (hard maximum `1000000`) |
 | `--max-depth N`        | `40`    | Maximum traversal depth |
 | `--allow-skipped`      | off     | Permit success when items were skipped |
 | `--no-color`           | off     | Disable terminal colors |
