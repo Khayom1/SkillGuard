@@ -6,6 +6,17 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { readZipTextMembers } from '../src/zip.js';
 
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 function makeZip(entries, comment = Buffer.alloc(0)) {
   const localRecords = [];
   const centralRecords = [];
@@ -15,12 +26,14 @@ function makeZip(entries, comment = Buffer.alloc(0)) {
     const name = Buffer.from(entry.name, 'utf8');
     const raw = Buffer.from(entry.content);
     const compressed = zlib.deflateRawSync(raw);
+    const crc = crc32(raw);
     const declaredSize = entry.declaredSize ?? raw.length;
 
     const local = Buffer.alloc(30 + name.length);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(compressed.length, 18);
     local.writeUInt32LE(declaredSize, 22);
     local.writeUInt16LE(name.length, 26);
@@ -32,6 +45,7 @@ function makeZip(entries, comment = Buffer.alloc(0)) {
     central.writeUInt16LE(0x0314, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(compressed.length, 20);
     central.writeUInt32LE(declaredSize, 24);
     central.writeUInt16LE(name.length, 28);
@@ -78,7 +92,7 @@ test('bounds decompressed ZIP output when the declared member size is understate
 
 test('enforces aggregate decompressed output limits using actual member sizes', async (t) => {
   const archivePath = await writeArchive(t, [
-    { name: 'first.txt', content: '123456', declaredSize: 0 },
+    { name: 'first.txt', content: '123456' },
     { name: 'second.txt', content: 'abcdef', declaredSize: 0 }
   ]);
   const result = await readZipTextMembers(archivePath, {
@@ -90,6 +104,44 @@ test('enforces aggregate decompressed output limits using actual member sizes', 
   assert.equal(result.members[0].content, '123456');
   assert.ok(result.skipped.some((item) =>
     item.file === 'second.txt' && /total size limit/i.test(item.reason)
+  ));
+});
+
+test('rejects ZIP members whose CRC32 metadata does not match decompressed content', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'checksum.txt', content: 'integrity matters' }
+  ]);
+  const archive = await fs.readFile(archivePath);
+  const eocd = archive.length - 22;
+  const centralOffset = archive.readUInt32LE(eocd + 16);
+  const incorrectCrc = (archive.readUInt32LE(centralOffset + 16) ^ 0xffffffff) >>> 0;
+  archive.writeUInt32LE(incorrectCrc, 14);
+  archive.writeUInt32LE(incorrectCrc, centralOffset + 16);
+  await fs.writeFile(archivePath, archive);
+
+  const result = await readZipTextMembers(archivePath);
+  assert.equal(result.members.length, 0);
+  assert.ok(result.skipped.some((item) =>
+    item.file === 'checksum.txt' && /CRC32 checksum/i.test(item.reason)
+  ));
+});
+
+test('rejects ZIP members whose decompressed length differs from metadata', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'size.txt', content: 'declared size must match' }
+  ]);
+  const archive = await fs.readFile(archivePath);
+  const eocd = archive.length - 22;
+  const centralOffset = archive.readUInt32LE(eocd + 16);
+  const incorrectSize = archive.readUInt32LE(centralOffset + 24) + 1;
+  archive.writeUInt32LE(incorrectSize, 22);
+  archive.writeUInt32LE(incorrectSize, centralOffset + 24);
+  await fs.writeFile(archivePath, archive);
+
+  const result = await readZipTextMembers(archivePath);
+  assert.equal(result.members.length, 0);
+  assert.ok(result.skipped.some((item) =>
+    item.file === 'size.txt' && /decompressed size/i.test(item.reason)
   ));
 });
 
@@ -213,11 +265,12 @@ test('accepts valid ZIP data descriptors with and without the optional signature
     const oldCentralOffset = original.readUInt32LE(oldEocd + 16);
     const compressedSize = original.readUInt32LE(oldCentralOffset + 20);
     const uncompressedSize = original.readUInt32LE(oldCentralOffset + 24);
+    const crc = original.readUInt32LE(oldCentralOffset + 16);
     const descriptor = Buffer.alloc(withSignature ? 16 : 12);
     const descriptorOffset = withSignature ? 4 : 0;
 
     if (withSignature) descriptor.writeUInt32LE(0x08074b50, 0);
-    descriptor.writeUInt32LE(0, descriptorOffset);
+    descriptor.writeUInt32LE(crc, descriptorOffset);
     descriptor.writeUInt32LE(compressedSize, descriptorOffset + 4);
     descriptor.writeUInt32LE(uncompressedSize, descriptorOffset + 8);
 

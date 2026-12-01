@@ -21,6 +21,26 @@ function readU32(buf, offset) {
   return buf.readUInt32LE(offset);
 }
 
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let index = 0; index < 256; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) {
+      value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+    }
+    table[index] = value >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc = CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 function isSafeZipPath(name) {
   if (!name || typeof name !== 'string') return false;
   const normalized = name.replace(/\\/g, '/');
@@ -289,7 +309,16 @@ export async function readZipTextMembers(archivePath, options = {}) {
       skipped.push({ file: name, reason: 'ZIP uncompressed total size limit reached.' });
       continue;
     }
+    // Account for every decompressed byte, including members rejected by integrity checks.
     uncompressedTotal += raw.length;
+    if (raw.length !== uncompressedSize) {
+      skipped.push({ file: name, reason: 'ZIP decompressed size does not match its declared size.' });
+      continue;
+    }
+    if (crc32(raw) !== crc) {
+      skipped.push({ file: name, reason: 'ZIP member CRC32 checksum does not match its content.' });
+      continue;
+    }
     if (raw.includes(0)) {
       skipped.push({ file: name, reason: 'Binary ZIP member skipped.' });
       continue;
