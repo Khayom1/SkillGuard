@@ -23,7 +23,8 @@ function makeZip(entries, comment = Buffer.alloc(0)) {
   let localOffset = 0;
 
   for (const entry of entries) {
-    const name = Buffer.from(entry.name, 'utf8');
+    const name = entry.nameBytes ? Buffer.from(entry.nameBytes) : Buffer.from(entry.name, 'utf8');
+    const flags = entry.flags ?? 0;
     const raw = Buffer.from(entry.content);
     const compressed = zlib.deflateRawSync(raw);
     const crc = crc32(raw);
@@ -32,6 +33,7 @@ function makeZip(entries, comment = Buffer.alloc(0)) {
     const local = Buffer.alloc(30 + name.length);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(flags, 6);
     local.writeUInt16LE(8, 8);
     local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(compressed.length, 18);
@@ -44,6 +46,7 @@ function makeZip(entries, comment = Buffer.alloc(0)) {
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(0x0314, 4);
     central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(flags, 8);
     central.writeUInt16LE(8, 10);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(compressed.length, 20);
@@ -286,6 +289,69 @@ test('reports traversal directory entries instead of silently ignoring them', as
   ));
 });
 
+
+
+test('accepts valid UTF-8 flagged filenames and returns NFC-normalized paths', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'cafe\u0301.txt', flags: 0x0800, content: 'unicode filename' }
+  ]);
+  const result = await readZipTextMembers(archivePath);
+  assert.deepEqual(result.members.map((item) => item.filePath), ['café.txt']);
+  assert.equal(result.members[0].content, 'unicode filename');
+});
+
+test('rejects malformed UTF-8 filenames when the ZIP UTF-8 flag is set', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { nameBytes: Buffer.from([0xff, 0x2e, 0x74, 0x78, 0x74]), flags: 0x0800, content: 'payload' }
+  ]);
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /filename is not valid UTF-8/i
+  );
+});
+
+test('rejects non-ASCII legacy ZIP filenames instead of silently mis-decoding them', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { nameBytes: Buffer.from([0x82, 0x2e, 0x74, 0x78, 0x74]), content: 'payload' }
+  ]);
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /unsupported non-ASCII legacy encoding/i
+  );
+});
+
+test('rejects duplicate ZIP paths after separator and dot-segment normalization', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'folder\\file.txt', content: 'first' },
+    { name: 'folder/./file.txt', content: 'second' }
+  ]);
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /duplicate normalized member path/i
+  );
+});
+
+test('rejects ZIP paths that collide after Unicode NFC normalization', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'café.txt', flags: 0x0800, content: 'composed' },
+    { name: 'cafe\u0301.txt', flags: 0x0800, content: 'decomposed' }
+  ]);
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /duplicate normalized member path/i
+  );
+});
+
+test('rejects file and descendant path collisions in ZIP archives', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'node', content: 'file' },
+    { name: 'node/child.txt', content: 'child' }
+  ]);
+  await assert.rejects(
+    () => readZipTextMembers(archivePath),
+    /conflicts with file/i
+  );
+});
 
 test('accepts valid ZIP data descriptors with and without the optional signature', async (t) => {
   for (const withSignature of [true, false]) {

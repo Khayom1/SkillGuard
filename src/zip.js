@@ -1,9 +1,10 @@
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { promisify } from 'node:util';
+import { promisify, TextDecoder } from 'node:util';
 import { readRegularFile } from './safe-fs.js';
 
 const inflateRaw = promisify(zlib.inflateRaw);
+const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
 const DEFAULTS = Object.freeze({
   maxEntries: 2000,
@@ -48,6 +49,55 @@ function isSafeZipPath(name) {
   if (normalized.split('/').some((part) => part === '..')) return false;
   if (/^[A-Za-z]:/.test(normalized)) return false;
   return true;
+}
+
+function decodeZipName(nameBytes, flags) {
+  if ((flags & 0x0800) !== 0) {
+    try {
+      return UTF8_DECODER.decode(nameBytes);
+    } catch {
+      throw new Error('ZIP filename is not valid UTF-8.');
+    }
+  }
+  if (nameBytes.some((byte) => byte > 0x7f)) {
+    throw new Error('ZIP filename uses unsupported non-ASCII legacy encoding without the UTF-8 flag.');
+  }
+  return nameBytes.toString('ascii');
+}
+
+function normalizeZipPath(name) {
+  const normalized = name.normalize('NFC').replace(/\\/g, '/');
+  if (!isSafeZipPath(normalized)) return null;
+  const isDirectory = normalized.endsWith('/');
+  const segments = normalized.split('/').filter((part) => part !== '' && part !== '.');
+  if (segments.length === 0) return null;
+  return { filePath: segments.join('/'), isDirectory };
+}
+
+function registerZipPath(zipPath, seenPaths) {
+  const { filePath, isDirectory } = zipPath;
+  if (seenPaths.has(filePath)) {
+    throw new Error(`ZIP contains duplicate normalized member path "${filePath}".`);
+  }
+
+  const segments = filePath.split('/');
+  for (let index = 1; index < segments.length; index += 1) {
+    const ancestor = segments.slice(0, index).join('/');
+    if (seenPaths.get(ancestor) === 'file') {
+      throw new Error(`ZIP member path conflicts with file "${ancestor}".`);
+    }
+  }
+
+  if (!isDirectory) {
+    const descendantPrefix = `${filePath}/`;
+    for (const existingPath of seenPaths.keys()) {
+      if (existingPath.startsWith(descendantPrefix)) {
+        throw new Error(`ZIP file path conflicts with existing descendant "${existingPath}".`);
+      }
+    }
+  }
+
+  seenPaths.set(filePath, isDirectory ? 'directory' : 'file');
 }
 
 function isValidEndOfCentralDirectory(buf, offset) {
@@ -217,6 +267,7 @@ export async function readZipTextMembers(archivePath, options = {}) {
   let cursor = centralOffset;
   let uncompressedTotal = 0;
   const localRanges = [];
+  const normalizedPaths = new Map();
 
   for (let index = 0; index < totalEntries; index += 1) {
     if (cursor + 46 > centralEnd || readU32(buf, cursor) !== 0x02014b50) {
@@ -235,7 +286,8 @@ export async function readZipTextMembers(archivePath, options = {}) {
     const recordEnd = cursor + 46 + nameLen + extraLen + commentLen;
     if (recordEnd > centralEnd) throw new Error('ZIP central directory record exceeds its declared bounds.');
     const nameBytes = buf.subarray(cursor + 46, cursor + 46 + nameLen);
-    const name = nameBytes.toString('utf8');
+    const name = decodeZipName(nameBytes, flags);
+    const zipPath = normalizeZipPath(name);
     cursor = recordEnd;
 
     const localRecord = validateLocalRecord(buf, {
@@ -255,11 +307,12 @@ export async function readZipTextMembers(archivePath, options = {}) {
     }
     localRanges.push({ start: localHeaderOffset, end: localRecord.recordEnd });
 
-    if (!isSafeZipPath(name)) {
-      skipped.push({ file: name, reason: 'Unsafe ZIP path rejected (traversal or absolute path).' });
+    if (!zipPath) {
+      skipped.push({ file: name, reason: 'Unsafe or empty ZIP path rejected (traversal or absolute path).' });
       continue;
     }
-    if (name.endsWith('/')) continue; // directory entry
+    registerZipPath(zipPath, normalizedPaths);
+    if (zipPath.isDirectory) continue; // directory entry
     // Unix symlink: high byte of external attrs often 0o120000 when created on Unix
     const mode = (externalAttrs >>> 16) & 0xffff;
     if ((mode & 0xf000) === 0xa000) {
@@ -323,7 +376,7 @@ export async function readZipTextMembers(archivePath, options = {}) {
       skipped.push({ file: name, reason: 'Binary ZIP member skipped.' });
       continue;
     }
-    members.push({ filePath: name.replace(/\\/g, '/'), content: raw.toString('utf8') });
+    members.push({ filePath: zipPath.filePath, content: raw.toString('utf8') });
   }
 
   if (cursor !== centralEnd) throw new Error('ZIP central directory size does not match its entries.');
