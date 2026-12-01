@@ -14,6 +14,7 @@ skillguard ./skill-bundle.zip
 - Ambiguous end-of-central-directory signatures, unsupported multi-disk/ZIP64 metadata, and inconsistent central-directory bounds are rejected
 - Local headers must match central-directory names, flags, methods, and declared sizes; overlapping local records and member data crossing into the central directory are rejected
 - Each text member's actual decompressed length and CRC-32 are checked against ZIP metadata before it is returned; mismatches are reported as skipped input
+- CRC-32 is a ZIP consistency check, not cryptographic authentication; it does not establish archive provenance or protect against an attacker who can recompute the checksum.
 - Members are inflated in memory only; nothing is written to disk
 - Binary members are skipped
 
