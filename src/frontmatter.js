@@ -11,6 +11,13 @@ function unquote(value) {
   return text.replace(/\s+#.*$/, '').trim();
 }
 
+function parseBlockScalarHeader(value) {
+  const match = value.match(/^([|>])([+-]?[1-9]?|[1-9][+-]?)?(?:\s+#.*)?$/u);
+  if (!match) return null;
+  const indentation = match[2]?.match(/[1-9]/u)?.[0];
+  return { indentation: indentation ? Number(indentation) : null };
+}
+
 export function parseFrontmatter(content) {
   const text = String(content ?? '').replace(/^\uFEFF/, '');
   const lines = text.split(/\r?\n/);
@@ -18,7 +25,7 @@ export function parseFrontmatter(content) {
     return { found: false, valid: false, fields: {}, body: text, errors: ['Frontmatter must start with --- on the first line.'] };
   }
 
-  const closing = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
+  const closing = lines.findIndex((line, index) => index > 0 && line === '---');
   if (closing < 0) {
     return { found: true, valid: false, fields: {}, body: '', errors: ['Frontmatter is missing its closing --- delimiter.'] };
   }
@@ -59,10 +66,12 @@ export function parseFrontmatter(content) {
     const key = match[1];
     const value = match[2].trim();
     if (Object.hasOwn(fields, key)) errors.push(`Duplicate frontmatter field: ${key}.`);
-    if (value === '|' || value === '>') {
+    const blockHeader = parseBlockScalarHeader(value);
+    if (blockHeader) {
       fields[key] = '';
       currentKey = key;
-      blockIndent = line.match(/^\s*/)?.[0].length + 2;
+      const keyIndent = line.match(/^ */)?.[0].length ?? 0;
+      blockIndent = keyIndent + (blockHeader.indentation ?? 2);
     } else if (value === '' && key === 'metadata') {
       fields[key] = '';
     } else {

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixes
+- Accept valid YAML block-scalar indentation/chomping indicators and preserve indented `---` content inside frontmatter descriptions.
+
 ### Detection
 - **SG020 tightened** — flags a mixed-script token, not an ordinary bilingual line
 - **Multilingual overrides** — Russian, Tajik, Spanish and Chinese instruction-override and prompt-extraction patterns
