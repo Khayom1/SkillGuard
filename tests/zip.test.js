@@ -499,34 +499,8 @@ test('skips Windows reserved device names even when an extension is present', as
     { name: 'folder/NUL.log' },
     { name: 'COM1' },
     { name: 'LPT¹.txt', flags: 0x0800 },
-    { name: 'CONIN
-});
-
-test('skips Windows-invalid filename characters and alternate data stream paths', async (t) => {
-  for (const name of ['report.txt:secret', 'bad?.txt', 'bad<name>.txt', 'bad|name.txt', 'bad*.txt', 'bad".txt']) {
-    const archivePath = await writeArchive(t, [{ name, content: 'payload' }]);
-    const result = await readZipTextMembers(archivePath);
-    assert.equal(result.members.length, 0, name);
-    assert.ok(result.skipped.some((item) =>
-      item.file === name && /unsafe ZIP path/i.test(item.reason)
-    ), name);
-  }
-});
- },
-    { name: 'CONOUT
-});
-
-test('skips Windows-invalid filename characters and alternate data stream paths', async (t) => {
-  for (const name of ['report.txt:secret', 'bad?.txt', 'bad<name>.txt', 'bad|name.txt', 'bad*.txt', 'bad".txt']) {
-    const archivePath = await writeArchive(t, [{ name, content: 'payload' }]);
-    const result = await readZipTextMembers(archivePath);
-    assert.equal(result.members.length, 0, name);
-    assert.ok(result.skipped.some((item) =>
-      item.file === name && /unsafe ZIP path/i.test(item.reason)
-    ), name);
-  }
-});
- }
+    { name: 'CONIN$' },
+    { name: 'CONOUT$' }
   ]) {
     const archivePath = await writeArchive(t, [{ name, flags, content: 'payload' }]);
     const result = await readZipTextMembers(archivePath);
