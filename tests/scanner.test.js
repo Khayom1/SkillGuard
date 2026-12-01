@@ -46,6 +46,42 @@ description: |
   );
 });
 
+
+test('accepts YAML block scalar indentation and chomping indicators', () => {
+  const cases = [
+    { header: '|4-', indentation: 4 },
+    { header: '|-2', indentation: 2 },
+    { header: '>+2', indentation: 2 },
+    { header: '>2+', indentation: 2 }
+  ];
+  for (const { header, indentation } of cases) {
+    const indent = ' '.repeat(indentation);
+    const result = parseFrontmatter(`---
+name: block-skill
+description: ${header}
+${indent}First paragraph.
+${indent}Second paragraph.
+---
+`);
+    assert.equal(result.valid, true, `Expected ${header} block scalar to be accepted`);
+    assert.equal(result.fields.description, 'First paragraph.\nSecond paragraph.');
+  }
+});
+
+test('preserves an indented --- line inside a literal description block', () => {
+  const result = parseFrontmatter(`---
+name: block-skill
+description: |
+  First paragraph.
+  ---
+  Still description.
+---
+Body text.`);
+  assert.equal(result.valid, true);
+  assert.equal(result.fields.description, 'First paragraph.\n---\nStill description.');
+  assert.equal(result.body, 'Body text.');
+});
+
 test('rejects missing required frontmatter', () => {
   const result = parseFrontmatter('# No metadata');
   assert.equal(result.valid, false);
