@@ -18,7 +18,7 @@ The core differentiator is that a user can inspect an untrusted skill locally wi
 - [x] Bounded file and directory traversal
 - [x] File-descriptor-based regular-file reads and explicit incomplete-scan status
 - [x] Synthetic regression benchmark runner and threat model
-- [ ] Run the full test, syntax, packaging, and benchmark commands on supported Node.js versions across Linux, Windows, and macOS (CI now covers Node 18/20/22 on Linux and Windows; macOS remains outstanding)
+- [ ] Run the full test, syntax, packaging, and benchmark commands on supported Node.js versions across Linux, Windows, and macOS (CI now covers Node 18/20/22 on all three; mark complete after the first successful full matrix run)
 - [ ] Independently review false-positive behavior, path handling, and lock-file edge cases
 - [ ] Confirm npm package ownership and Trusted Publishing setup before public publish
 
