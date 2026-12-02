@@ -484,6 +484,23 @@ test('baseline API rejects inherited and non-enumerable schema fields', () => {
   assert.throws(() => applyBaseline([finding], document), /enumerable data properties/);
 });
 
+test('baseline apply validates empty documents before taking the fast path', () => {
+  const invalidSchema = { schemaVersion: 2, accepted: [] };
+  assert.throws(() => applyBaseline([], invalidSchema), /schemaVersion=1/);
+
+  let acceptedReads = 0;
+  const accessorDocument = { schemaVersion: 1 };
+  Object.defineProperty(accessorDocument, 'accepted', {
+    enumerable: true,
+    get() {
+      acceptedReads += 1;
+      return [];
+    }
+  });
+  assert.throws(() => applyBaseline([], accessorDocument), /enumerable data properties/);
+  assert.equal(acceptedReads, 0);
+});
+
 test('baseline writer rejects oversized documents without replacing existing output', async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-baseline-size-'));
   t.after(() => fs.rm(temp, { recursive: true, force: true }));
