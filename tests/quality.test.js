@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { analyzeFile as analyzeCore } from '../src/scanner.js';
 import { analyzeFile } from '../src/analyze.js';
 import { formatText, toMarkdown, toSarif } from '../src/reporters.js';
-import { applyRulePacks } from '../src/packs.js';
+import { applyRulePacks, loadRulePack } from '../src/packs.js';
 import { createReport } from '../src/scanner.js';
 
 test('flags a mixed-script homoglyph token and ignores a bilingual sentence', () => {
@@ -168,4 +171,153 @@ test('sanitizes caller-supplied report objects at renderer boundaries', () => {
   assert.equal(formatText(report).includes(control), false);
   assert.equal(toMarkdown(report).includes(control), false);
   assert.equal(JSON.stringify(toSarif(report)).includes(control), false);
+});
+
+
+async function writeRulePack(t, document) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-pack-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const filePath = path.join(directory, 'pack.json');
+  await fs.writeFile(filePath, JSON.stringify(document));
+  return filePath;
+}
+
+function packRule(id, pattern = 'example', extra = {}) {
+  return { id, severity: 'high', message: 'Review this pattern.', pattern, ...extra };
+}
+
+test('loads a bounded stateless custom rule pack', async (t) => {
+  const filePath = await writeRulePack(t, {
+    schemaVersion: 1,
+    name: 'test-pack',
+    rules: [packRule('PACK.SAFE', '\\bexample\\b')]
+  });
+  const pack = await loadRulePack(filePath);
+  assert.equal(pack.name, 'test-pack');
+  assert.equal(pack.rules.length, 1);
+  assert.equal(pack.rules[0].regex.flags, 'i');
+  assert.equal(applyRulePacks('an example', 'skill.md', [pack]).length, 1);
+});
+
+test('rejects oversized custom rule counts and patterns', async (t) => {
+  const tooMany = await writeRulePack(t, {
+    schemaVersion: 1,
+    rules: Array.from({ length: 51 }, (_, index) => packRule('PACK.R' + index))
+  });
+  await assert.rejects(loadRulePack(tooMany), /rule pack must contain 1/i);
+
+  const tooLong = await writeRulePack(t, {
+    schemaVersion: 1,
+    rules: [packRule('PACK.LONG', 'a'.repeat(513))]
+  });
+  await assert.rejects(loadRulePack(tooLong), /pattern must contain/i);
+});
+
+test('rejects duplicate and built-in custom rule IDs', async (t) => {
+  const duplicate = await writeRulePack(t, {
+    schemaVersion: 1,
+    rules: [packRule('PACK.DUP'), packRule('PACK.DUP')]
+  });
+  await assert.rejects(loadRulePack(duplicate), /duplicate or reserved/i);
+
+  const reserved = await writeRulePack(t, {
+    schemaVersion: 1,
+    rules: [packRule('SG003')]
+  });
+  await assert.rejects(loadRulePack(reserved), /duplicate or reserved/i);
+});
+
+test('rejects stateful, unsupported, and duplicate regex flags', async (t) => {
+  for (const flags of ['g', 'y', 'gi', 'd', 'ii']) {
+    const filePath = await writeRulePack(t, {
+      schemaVersion: 1,
+      rules: [packRule('PACK.FLAG', 'example', { flags })]
+    });
+    await assert.rejects(loadRulePack(filePath), /flags may contain unique/i);
+  }
+});
+
+test('rejects regex constructs with known catastrophic backtracking shapes', async (t) => {
+  for (const pattern of ['(a+)+
+    const filePath = await writeRulePack(t, {
+      schemaVersion: 1,
+      rules: [packRule('PACK.UNSAFE', pattern)]
+    });
+    await assert.rejects(loadRulePack(filePath), /lookaround|backreferences|nested quantifiers/i);
+  }
+});
+
+test('rejects duplicate IDs and stateful regexes in manually supplied packs', () => {
+  const rule = { id: 'PACK.DUP', name: 'Duplicate', severity: 'high', message: 'Review.', regex: /example/ };
+  assert.throws(() => applyRulePacks('example', 'skill.md', [
+    { name: 'one', rules: [rule] },
+    { name: 'two', rules: [{ ...rule }] }
+  ]), /duplicate or reserved/i);
+  assert.throws(() => applyRulePacks('example', 'skill.md', [
+    { name: 'global', rules: [{ ...rule, id: 'PACK.GLOBAL', regex: /example/g }] }
+  ]), /stateful, too large, or potentially expensive/i);
+});
+, '(?:a|aa)+
+    const filePath = await writeRulePack(t, {
+      schemaVersion: 1,
+      rules: [packRule('PACK.UNSAFE', pattern)]
+    });
+    await assert.rejects(loadRulePack(filePath), /lookaround|backreferences|nested quantifiers/i);
+  }
+});
+
+test('rejects duplicate IDs and stateful regexes in manually supplied packs', () => {
+  const rule = { id: 'PACK.DUP', name: 'Duplicate', severity: 'high', message: 'Review.', regex: /example/ };
+  assert.throws(() => applyRulePacks('example', 'skill.md', [
+    { name: 'one', rules: [rule] },
+    { name: 'two', rules: [{ ...rule }] }
+  ]), /duplicate or reserved/i);
+  assert.throws(() => applyRulePacks('example', 'skill.md', [
+    { name: 'global', rules: [{ ...rule, id: 'PACK.GLOBAL', regex: /example/g }] }
+  ]), /stateful, too large, or potentially expensive/i);
+});
+, '(a)\\1', '(?=a)a', 'a*a*a*b']) {
+    const filePath = await writeRulePack(t, {
+      schemaVersion: 1,
+      rules: [packRule('PACK.UNSAFE', pattern)]
+    });
+    await assert.rejects(loadRulePack(filePath), /lookaround|backreferences|nested quantifiers/i);
+  }
+});
+
+test('rejects duplicate IDs and stateful regexes in manually supplied packs', () => {
+  const rule = { id: 'PACK.DUP', name: 'Duplicate', severity: 'high', message: 'Review.', regex: /example/ };
+  assert.throws(() => applyRulePacks('example', 'skill.md', [
+    { name: 'one', rules: [rule] },
+    { name: 'two', rules: [{ ...rule }] }
+  ]), /duplicate or reserved/i);
+  assert.throws(() => applyRulePacks('example', 'skill.md', [
+    { name: 'global', rules: [{ ...rule, id: 'PACK.GLOBAL', regex: /example/g }] }
+  ]), /stateful, too large, or potentially expensive/i);
+});
+
+
+test('enforces combined pack, rule, and pattern budgets', () => {
+  const tooManyPacks = Array.from({ length: 11 }, (_, index) => ({ name: 'pack-' + index, rules: [] }));
+  assert.throws(() => applyRulePacks('x', 'skill.md', tooManyPacks), /At most 10 rule packs/i);
+
+  const tooManyRules = [
+    { name: 'a', rules: Array.from({ length: 50 }, (_, index) => ({ id: 'PACK.A' + index, name: 'A', severity: 'low', message: 'Review.', regex: /a/ })) },
+    { name: 'b', rules: Array.from({ length: 50 }, (_, index) => ({ id: 'PACK.B' + index, name: 'B', severity: 'low', message: 'Review.', regex: /b/ })) },
+    { name: 'c', rules: [{ id: 'PACK.C0', name: 'C', severity: 'low', message: 'Review.', regex: /c/ }] }
+  ];
+  assert.throws(() => applyRulePacks('x', 'skill.md', tooManyRules), /Combined rule pack count exceeds 100/i);
+
+  const longSource = 'a'.repeat(512);
+  const tooMuchPatternSource = [{
+    name: 'long-patterns',
+    rules: Array.from({ length: 33 }, (_, index) => ({
+      id: 'PACK.L' + index,
+      name: 'Long',
+      severity: 'low',
+      message: 'Review.',
+      regex: new RegExp(longSource)
+    }))
+  }];
+  assert.throws(() => applyRulePacks('x', 'skill.md', tooMuchPatternSource), /Combined rule pattern length exceeds/i);
 });

@@ -8,11 +8,14 @@ Add a JSON pack and pass `--pack`. See [advanced.md](advanced.md) and [packs/exa
 
 A pack rule needs:
 
-- `id` — 2–64 characters, `[A-Za-z0-9._-]`
+- `id` — 2–64 ASCII characters, `[A-Za-z0-9._-]`; unique across loaded packs and not a built-in `SG` ID
 - `severity` — `critical`, `high`, `medium`, or `low`
-- `message` — what a reviewer should do
-- `pattern` — a JavaScript regular expression source
-- `flags` — optional, default `i`
+- `message` — 1–1000 characters describing what a reviewer should do
+- `name` — optional display name, up to 160 characters
+- `pattern` — 1–512 characters; combined loaded pattern source is limited to 16 KiB
+- `flags` — optional, default `i`; unique `i`, `m`, `s`, and `u` flags only
+
+A pack may contain at most 50 rules; at most 10 packs and 100 rules may be loaded together. Stateful `g`/`y` flags, lookarounds, backreferences, nested quantified groups, quantified alternations, and multiple unbounded quantifiers are rejected to reduce state bugs and catastrophic backtracking risk. Patterns remain heuristic and must be tested against benign near-misses.
 
 Do not copy rule text from another project's proprietary or incompatible ruleset.
 

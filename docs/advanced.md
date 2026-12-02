@@ -85,6 +85,10 @@ Schema:
 }
 ```
 
+## Custom rule pack limits
+
+Rule packs are limited to 2 MiB per JSON file, 50 rules per pack, 10 loaded packs, 100 combined rules, 512 characters per pattern, and 16 KiB of combined pattern source. Rule IDs must be unique and cannot reuse built-in IDs. Only unique `i`, `m`, `s`, and `u` flags are accepted; stateful `g`/`y` flags, lookarounds, backreferences, nested quantified groups, quantified alternations, and multiple unbounded quantifiers are rejected. This is a conservative backtracking-risk filter, not a proof that every accepted regular expression has linear runtime.
+
 ## Report provenance and Markdown
 
 JSON and Markdown reports include `provenance`:
