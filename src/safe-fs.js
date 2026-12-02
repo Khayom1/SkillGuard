@@ -144,12 +144,15 @@ export async function writeRegularFile(filePath, data, options = {}) {
       ? 'Refusing to write a symbolic link.'
       : 'Refusing to write a non-regular file.');
   }
+  if (existing && (existing.mode & 0o222n) === 0n) {
+    throw new Error('Refusing to replace a read-only output file.');
+  }
 
   const requestedMode = options.mode ?? (existing ? Number(existing.mode & 0o777n) : 0o666);
   if (!Number.isInteger(requestedMode) || requestedMode < 0 || requestedMode > 0o777) {
     throw new Error('mode must be a permission value between 0 and 0777.');
   }
-  const mode = requestedMode & ~process.umask();
+  const mode = existing ? requestedMode : requestedMode & ~process.umask();
   const noFollow = Number.isInteger(constants.O_NOFOLLOW) ? constants.O_NOFOLLOW : 0;
   let handle = null;
   let tempPath = null;

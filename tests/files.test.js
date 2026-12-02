@@ -338,3 +338,22 @@ test('rejects invalid total scan byte budgets', () => {
   assert.throws(() => createCollectionBudget({ maxTotalBytes: 0 }), /maxTotalBytes/i);
   assert.throws(() => createCollectionBudget({ maxTotalBytes: Number.MAX_SAFE_INTEGER }), /maxTotalBytes/i);
 });
+
+
+test('safe output writes preserve writable modes and refuse read-only files', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-safe-write-mode-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const output = path.join(root, 'report.txt');
+  await fs.writeFile(output, 'original');
+  await fs.chmod(output, 0o664);
+
+  await writeRegularFile(output, 'updated');
+  if (process.platform !== 'win32') {
+    assert.equal((await fs.stat(output)).mode & 0o777, 0o664);
+  }
+
+  await fs.chmod(output, 0o444);
+  await assert.rejects(() => writeRegularFile(output, 'must not replace'), /read-only/i);
+  assert.equal(await fs.readFile(output, 'utf8'), 'updated');
+  await fs.chmod(output, 0o644);
+});
