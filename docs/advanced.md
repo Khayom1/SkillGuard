@@ -9,7 +9,9 @@ Filesystem traversal uses asynchronous directory handles instead of materializin
 - `--max-entries` defaults to `100000` directory entries across all filesystem roots in one CLI scan invocation
 - The configurable hard maximum is `1000000` entries
 - `--max-files` and `--max-directories` are also shared across positional scan paths; supported ZIP text members consume the shared `--max-files` budget
-- `--max-depth` applies independently to each filesystem root; ZIP archives retain their separate per-archive member and byte limits
+- `--max-total-bytes` defaults to `134217728` bytes (128 MiB) across filesystem and ZIP text inputs in one scan; its configurable hard maximum is `536870912` bytes (512 MiB)
+- ZIP archives retain a separate 32 MiB per-archive uncompressed ceiling; the global scan byte budget is shared across multiple archives and filesystem paths
+- `--max-depth` applies independently to each filesystem root
 - The limits apply to normal scans and integrity lock creation/verification
 - If a directory exceeds the remaining budget, its partial listing is discarded, the directory and remaining paths are reported as skipped, and the scan/lock operation remains incomplete
 

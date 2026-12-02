@@ -313,3 +313,28 @@ test('safe output replacement does not mutate other hard links to the old file',
   assert.equal(await fs.readFile(output, 'utf8'), 'replacement');
   assert.equal(await fs.readFile(alias, 'utf8'), 'original');
 });
+
+
+test('enforces a shared total byte budget across filesystem inputs', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-total-bytes-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const first = path.join(root, 'first.md');
+  const second = path.join(root, 'second.md');
+  await fs.writeFile(first, '1234');
+  await fs.writeFile(second, '5678');
+
+  const budget = createCollectionBudget({ maxTotalBytes: 6 });
+  const firstResult = await collectFiles([first], { budget });
+  const secondResult = await collectFiles([second], { budget });
+
+  assert.equal(firstResult.files.length, 1);
+  assert.equal(budget.bytesVisited, 4);
+  assert.equal(secondResult.files.length, 0);
+  assert.equal(budget.bytesExhausted, true);
+  assert.ok(secondResult.skipped.some((item) => /Total scan byte limit/.test(item.reason)));
+});
+
+test('rejects invalid total scan byte budgets', () => {
+  assert.throws(() => createCollectionBudget({ maxTotalBytes: 0 }), /maxTotalBytes/i);
+  assert.throws(() => createCollectionBudget({ maxTotalBytes: Number.MAX_SAFE_INTEGER }), /maxTotalBytes/i);
+});

@@ -40,9 +40,11 @@ function inflateRawBounded(compressed, maxOutputLength) {
 }
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
+export const MAX_ZIP_UNCOMPRESSED_TOTAL = 32 * 1024 * 1024;
+
 const DEFAULTS = Object.freeze({
   maxEntries: 2000,
-  maxUncompressedTotal: 32 * 1024 * 1024,
+  maxUncompressedTotal: MAX_ZIP_UNCOMPRESSED_TOTAL,
   maxUncompressedFile: 2 * 1024 * 1024,
   maxCompressedFile: 4 * 1024 * 1024,
   maxArchiveBytes: 40 * 1024 * 1024

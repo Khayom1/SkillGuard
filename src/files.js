@@ -5,20 +5,26 @@ import { readRegularFile } from './safe-fs.js';
 export const MAX_FILE_BYTES = 1024 * 1024;
 export const MAX_DIRECTORY_ENTRIES = 100000;
 export const MAX_DIRECTORY_ENTRIES_LIMIT = 1000000;
+export const MAX_TOTAL_SCAN_BYTES = 128 * 1024 * 1024;
+export const MAX_TOTAL_SCAN_BYTES_LIMIT = 512 * 1024 * 1024;
 export const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', 'dist', 'build', '.next', '.cache']);
 
 export function createCollectionBudget(options = {}) {
   const maxFiles = Number.isInteger(options.maxFiles) ? options.maxFiles : 5000;
   const maxDirectories = Number.isInteger(options.maxDirectories) ? options.maxDirectories : 10000;
   const maxEntries = options.maxEntries ?? MAX_DIRECTORY_ENTRIES;
+  const maxTotalBytes = options.maxTotalBytes ?? MAX_TOTAL_SCAN_BYTES;
   if (
     maxFiles < 1 ||
     maxDirectories < 1 ||
     !Number.isSafeInteger(maxEntries) ||
     maxEntries < 1 ||
-    maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT
+    maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT ||
+    !Number.isSafeInteger(maxTotalBytes) ||
+    maxTotalBytes < 1 ||
+    maxTotalBytes > MAX_TOTAL_SCAN_BYTES_LIMIT
   ) {
-    throw new Error('File, directory, and entry limits must be positive integers; maxEntries cannot exceed ' + MAX_DIRECTORY_ENTRIES_LIMIT + '.');
+    throw new Error('File and directory limits must be positive; maxEntries cannot exceed ' + MAX_DIRECTORY_ENTRIES_LIMIT + ' and maxTotalBytes cannot exceed ' + MAX_TOTAL_SCAN_BYTES_LIMIT + '.');
   }
   return {
     maxFiles,
@@ -28,7 +34,10 @@ export function createCollectionBudget(options = {}) {
     directoriesSeen: new Set(),
     maxEntries,
     entriesVisited: 0,
-    entriesExhausted: false
+    entriesExhausted: false,
+    maxTotalBytes,
+    bytesVisited: 0,
+    bytesExhausted: false
   };
 }
 
@@ -38,6 +47,11 @@ function isCollectionBudget(budget, expected) {
     budget.maxFiles === expected.maxFiles &&
     budget.maxDirectories === expected.maxDirectories &&
     budget.maxEntries === expected.maxEntries &&
+    budget.maxTotalBytes === expected.maxTotalBytes &&
+    Number.isSafeInteger(budget.bytesVisited) &&
+    budget.bytesVisited >= 0 &&
+    budget.bytesVisited <= budget.maxTotalBytes &&
+    typeof budget.bytesExhausted === 'boolean' &&
     Number.isSafeInteger(budget.filesVisited) &&
     budget.filesVisited >= 0 &&
     budget.filesVisited <= budget.maxFiles &&
@@ -206,6 +220,7 @@ export async function collectFiles(inputPaths, options = {}) {
   const maxDepth = Number.isInteger(options.maxDepth) ? options.maxDepth : 40;
   const maxFileBytes = options.maxFileBytes ?? MAX_FILE_BYTES;
   const maxEntries = options.maxEntries ?? options.budget?.maxEntries ?? MAX_DIRECTORY_ENTRIES;
+  const maxTotalBytes = options.maxTotalBytes ?? options.budget?.maxTotalBytes ?? MAX_TOTAL_SCAN_BYTES;
   if (
     maxFiles < 1 ||
     maxDirectories < 1 ||
@@ -214,12 +229,15 @@ export async function collectFiles(inputPaths, options = {}) {
     maxFileBytes < 1 ||
     !Number.isSafeInteger(maxEntries) ||
     maxEntries < 1 ||
-    maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT
+    maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT ||
+    !Number.isSafeInteger(maxTotalBytes) ||
+    maxTotalBytes < 1 ||
+    maxTotalBytes > MAX_TOTAL_SCAN_BYTES_LIMIT
   ) {
-    throw new Error('File, directory, and entry limits must be positive integers; maxEntries cannot exceed ' + MAX_DIRECTORY_ENTRIES_LIMIT + '.');
+    throw new Error('File and directory limits must be positive; maxEntries cannot exceed ' + MAX_DIRECTORY_ENTRIES_LIMIT + ' and maxTotalBytes cannot exceed ' + MAX_TOTAL_SCAN_BYTES_LIMIT + '.');
   }
-  const budget = options.budget ?? createCollectionBudget({ maxFiles, maxDirectories, maxEntries });
-  if (!isCollectionBudget(budget, { maxFiles, maxDirectories, maxEntries })) {
+  const budget = options.budget ?? createCollectionBudget({ maxFiles, maxDirectories, maxEntries, maxTotalBytes });
+  if (!isCollectionBudget(budget, { maxFiles, maxDirectories, maxEntries, maxTotalBytes })) {
     throw new Error('Invalid shared filesystem collection budget.');
   }
   const found = [];
@@ -229,6 +247,10 @@ export async function collectFiles(inputPaths, options = {}) {
 
   for (const input of inputPaths.length ? inputPaths : ['.']) {
     const absolute = path.resolve(input);
+    if (budget.bytesExhausted) {
+      skipped.push({ file: absolute, reason: 'Total scan byte limit (' + budget.maxTotalBytes + ' bytes) reached; path was not scanned.' });
+      continue;
+    }
     if (!(await exists(absolute))) {
       skipped.push({ file: input, reason: 'Path does not exist.' });
       continue;
@@ -286,7 +308,12 @@ export async function collectFiles(inputPaths, options = {}) {
 
   const unique = [...new Set(found)];
   const files = [];
-  for (const filePath of unique) {
+  for (let index = 0; index < unique.length; index += 1) {
+    const filePath = unique[index];
+    if (budget.bytesExhausted) {
+      skipped.push({ file: filePath, reason: 'Total scan byte limit (' + budget.maxTotalBytes + ' bytes) reached; file was not scanned.' });
+      continue;
+    }
     try {
       const boundary = rootBoundaries
         .filter((item) => {
@@ -294,11 +321,26 @@ export async function collectFiles(inputPaths, options = {}) {
           return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
         })
         .sort((a, b) => b.inputPath.length - a.inputPath.length)[0];
-      const result = await readRegularFile(filePath, { maxBytes: maxFileBytes, allowedRoot: boundary?.boundaryRoot });
+      const remainingBytes = budget.maxTotalBytes - budget.bytesVisited;
+      const result = await readRegularFile(filePath, {
+        maxBytes: Math.min(maxFileBytes, remainingBytes),
+        allowedRoot: boundary?.boundaryRoot
+      });
       if (result.oversized) {
-        skipped.push({ file: filePath, reason: 'File exceeds ' + maxFileBytes + ' bytes.' });
-        continue;
+        if (result.stat.size > maxFileBytes) {
+          skipped.push({ file: filePath, reason: 'File exceeds ' + maxFileBytes + ' bytes.' });
+          continue;
+        }
+        budget.bytesExhausted = true;
+        const remainingFiles = unique.length - index - 1;
+        skipped.push({
+          file: filePath,
+          reason: 'Total scan byte limit (' + budget.maxTotalBytes + ' bytes) reached; this file and ' + remainingFiles + ' remaining file(s) were not scanned.'
+        });
+        break;
       }
+      budget.bytesVisited += result.bytes.length;
+      if (budget.bytesVisited >= budget.maxTotalBytes) budget.bytesExhausted = true;
       const content = result.bytes.toString('utf8');
       if (content.includes('\u0000')) {
         skipped.push({ file: filePath, reason: 'Binary or null-byte content was skipped.' });

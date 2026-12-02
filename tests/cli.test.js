@@ -297,3 +297,29 @@ test('MCP scan reports whether the requested failOn threshold is exceeded', asyn
   assert.equal(report.summary.failOn, 'high');
   assert.equal(report.summary.thresholdExceeded, true);
 });
+
+
+test('CLI enforces one total byte budget across positional filesystem inputs', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-cli-total-bytes-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const first = path.join(temp, 'first.md');
+  const second = path.join(temp, 'second.md');
+  await fs.writeFile(first, '1234');
+  await fs.writeFile(second, '5678');
+
+  const result = run([first, second, '--format', 'json', '--fail-on', 'none', '--max-total-bytes', '6']);
+  assert.equal(result.status, 2, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.summary.filesScanned, 1);
+  assert.equal(report.summary.complete, false);
+  assert.ok(report.skipped.some((item) => /Total scan byte limit/.test(item.reason)));
+});
+
+test('CLI rejects total scan byte limits outside the supported range', () => {
+  const zero = run(['--max-total-bytes', '0']);
+  assert.equal(zero.status, 2);
+  assert.match(zero.stderr, /--max-total-bytes/i);
+  const excessive = run(['--max-total-bytes', '536870913']);
+  assert.equal(excessive.status, 2);
+  assert.match(excessive.stderr, /--max-total-bytes/i);
+});

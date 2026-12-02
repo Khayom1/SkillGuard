@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Bound aggregate text bytes retained across filesystem and ZIP scan inputs (128 MiB default, 512 MiB hard maximum) to prevent many individually small files or archives from exhausting memory.
 - Confine MCP scan inputs to the server working directory and lock/verify paths to the selected skill root; cap MCP message sizes and serialize tool calls to prevent unbounded buffering and overlapping filesystem operations.
 - Write CLI reports, baselines, and MCP integrity locks without following final-component symlinks; atomically replace existing regular outputs so hard-linked aliases are not modified in place.
 - Stream filesystem directory enumeration through bounded directory handles; share file, unique-directory, and entry budgets across multi-path scans and integrity lock operations, apply the file budget to ZIP text members, discard partial directory listings on exhaustion, and preserve fail-closed incomplete-scan reporting.

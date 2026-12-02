@@ -4,12 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from './version.js';
 import { analyzeFile, createReport } from './analyze.js';
-import { collectFiles, createCollectionBudget, MAX_DIRECTORY_ENTRIES, MAX_DIRECTORY_ENTRIES_LIMIT } from './files.js';
+import { collectFiles, createCollectionBudget, MAX_DIRECTORY_ENTRIES, MAX_DIRECTORY_ENTRIES_LIMIT, MAX_TOTAL_SCAN_BYTES, MAX_TOTAL_SCAN_BYTES_LIMIT } from './files.js';
 import { formatText, toMarkdown, toSarif } from './reporters.js';
 import { SEVERITY_ORDER } from './rules.js';
 import { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
 import { readRegularFile, writeRegularFile } from './safe-fs.js';
-import { readZipTextMembers } from './zip.js';
+import { readZipTextMembers, MAX_ZIP_UNCOMPRESSED_TOTAL } from './zip.js';
 import { applyBaseline, createBaselineDocument, loadBaseline, writeBaseline } from './baseline.js';
 import { loadRulePack } from './packs.js';
 import { buildProvenance } from './provenance.js';
@@ -29,6 +29,7 @@ SCAN OPTIONS
   --fail-on <level>           Exit 1 at/above: critical|high|medium|low|none (default: high)
   --max-files <number>        Maximum files to inspect (default: 5000)
   --max-file-bytes <number>   Skip larger text files (default: 1048576)
+  --max-total-bytes <number>  Total bytes read across scan inputs (default: 134217728; hard max: 536870912)
   --max-directories <number>  Maximum directories to visit (default: 10000)
   --max-entries <number>      Maximum directory entries (default: 100000; hard max: 1000000)
   --max-depth <number>        Maximum directory depth (default: 40)
@@ -79,6 +80,7 @@ function parseArgs(argv) {
     failOn: 'high',
     maxFiles: 5000,
     maxFileBytes: 1024 * 1024,
+    maxTotalBytes: MAX_TOTAL_SCAN_BYTES,
     maxDirectories: 10000,
     maxEntries: MAX_DIRECTORY_ENTRIES,
     maxDepth: 40,
@@ -103,6 +105,7 @@ function parseArgs(argv) {
     else if (arg === '--fail-on') result.failOn = next();
     else if (arg === '--max-files') result.maxFiles = Number(next());
     else if (arg === '--max-file-bytes') result.maxFileBytes = Number(next());
+    else if (arg === '--max-total-bytes') result.maxTotalBytes = Number(next());
     else if (arg === '--max-directories') result.maxDirectories = Number(next());
     else if (arg === '--max-entries') result.maxEntries = Number(next());
     else if (arg === '--max-depth') result.maxDepth = Number(next());
@@ -120,6 +123,7 @@ function parseArgs(argv) {
   if (!Object.hasOwn(SEVERITY_ORDER, result.failOn)) throw new Error(`Unsupported --fail-on level: ${result.failOn}`);
   if (!Number.isInteger(result.maxFiles) || result.maxFiles < 1) throw new Error('--max-files must be a positive integer.');
   if (!Number.isInteger(result.maxFileBytes) || result.maxFileBytes < 1) throw new Error('--max-file-bytes must be a positive integer.');
+  if (!Number.isSafeInteger(result.maxTotalBytes) || result.maxTotalBytes < 1 || result.maxTotalBytes > MAX_TOTAL_SCAN_BYTES_LIMIT) throw new Error('--max-total-bytes must be a positive safe integer no greater than ' + MAX_TOTAL_SCAN_BYTES_LIMIT + '.');
   if (!Number.isInteger(result.maxDirectories) || result.maxDirectories < 1) throw new Error('--max-directories must be a positive integer.');
   if (!Number.isSafeInteger(result.maxEntries) || result.maxEntries < 1 || result.maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT) throw new Error(`--max-entries must be a positive safe integer no greater than ${MAX_DIRECTORY_ENTRIES_LIMIT}.`);
   if (!Number.isInteger(result.maxDepth) || result.maxDepth < 0) throw new Error('--max-depth must be a non-negative integer.');
@@ -140,26 +144,60 @@ async function collectScanInputs(paths, options) {
   for (const input of paths.length ? paths : ['.']) {
     const absolute = path.resolve(input);
     roots.push(absolute);
+    if (budget.bytesExhausted) {
+      skipped.push({ file: absolute, reason: 'Total scan byte limit (' + budget.maxTotalBytes + ' bytes) reached; path was not scanned.' });
+      continue;
+    }
     if (absolute.toLowerCase().endsWith('.zip')) {
       const remainingFiles = budget.maxFiles - budget.filesVisited;
       if (remainingFiles <= 0) {
         skipped.push({ file: absolute, reason: 'File limit (' + budget.maxFiles + ') reached; ZIP archive was not scanned.' });
         continue;
       }
+      const remainingTotalBytes = budget.maxTotalBytes - budget.bytesVisited;
+      if (remainingTotalBytes <= 0) {
+        budget.bytesExhausted = true;
+        skipped.push({ file: absolute, reason: 'Total scan byte limit (' + budget.maxTotalBytes + ' bytes) reached; ZIP archive was not scanned.' });
+        continue;
+      }
       const zip = await readZipTextMembers(absolute, {
-        maxUncompressedFile: options.maxFileBytes
+        maxUncompressedFile: options.maxFileBytes,
+        maxUncompressedTotal: Math.min(MAX_ZIP_UNCOMPRESSED_TOTAL, remainingTotalBytes)
       });
-      const acceptedMembers = zip.members.slice(0, remainingFiles);
+      const candidates = zip.members.slice(0, remainingFiles);
+      const acceptedMembers = [];
+      let acceptedBytes = 0;
+      for (const member of candidates) {
+        const memberBytes = Buffer.byteLength(member.content, 'utf8');
+        if (memberBytes > remainingTotalBytes - acceptedBytes) {
+          budget.bytesExhausted = true;
+          skipped.push({
+            file: absolute,
+            reason: 'Total scan byte limit (' + budget.maxTotalBytes + ' bytes) reached; remaining ZIP members and later inputs were not scanned.'
+          });
+          break;
+        }
+        acceptedMembers.push(member);
+        acceptedBytes += memberBytes;
+      }
       for (const member of acceptedMembers) {
         files.push({ filePath: path.basename(absolute) + '/' + member.filePath, content: member.content });
       }
       budget.filesVisited += acceptedMembers.length;
-      if (acceptedMembers.length < zip.members.length) {
+      budget.bytesVisited += acceptedBytes;
+      if (zip.members.length > candidates.length) {
         skipped.push({
           file: absolute,
-          reason: 'File limit (' + budget.maxFiles + ') reached; ' + (zip.members.length - acceptedMembers.length) + ' ZIP member(s) were not scanned.'
+          reason: 'File limit (' + budget.maxFiles + ') reached; ' + (zip.members.length - candidates.length) + ' ZIP member(s) were not scanned.'
         });
       }
+      if (
+        remainingTotalBytes <= MAX_ZIP_UNCOMPRESSED_TOTAL &&
+        zip.skipped.some((item) => item.reason.includes('ZIP uncompressed total size limit reached.'))
+      ) {
+        budget.bytesExhausted = true;
+      }
+      if (budget.bytesVisited >= budget.maxTotalBytes) budget.bytesExhausted = true;
       skipped.push(...zip.skipped.map((item) => ({ file: path.basename(absolute) + '/' + item.file, reason: item.reason })));
       continue;
     }
@@ -169,7 +207,6 @@ async function collectScanInputs(paths, options) {
   }
   return { files, skipped, roots };
 }
-
 async function loadPacks(packPaths) {
   const packs = [];
   for (const packPath of packPaths) packs.push(await loadRulePack(packPath));

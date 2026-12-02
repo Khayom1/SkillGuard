@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { spawnSync } from 'node:child_process';
 import { readZipTextMembers } from '../src/zip.js';
 
 function crc32(bytes) {
@@ -539,4 +540,32 @@ test('skips Windows-invalid filename characters and alternate data stream paths'
       item.file === name && /unsafe ZIP path/i.test(item.reason)
     ), name);
   }
+});
+
+
+test('CLI shares the total scan byte budget across multiple ZIP archives', async (t) => {
+  const first = await writeArchive(t, [
+    { name: 'first.md', content: '1234' }
+  ]);
+  const second = await writeArchive(t, [
+    { name: 'second.md', content: '5678' }
+  ]);
+  const cli = path.resolve('src/cli.js');
+  const result = spawnSync(process.execPath, [
+    cli, first, second,
+    '--format', 'json',
+    '--fail-on', 'none',
+    '--max-total-bytes', '6'
+  ], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    timeout: 10000
+  });
+
+  assert.ifError(result.error);
+  assert.equal(result.status, 2, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.summary.filesScanned, 1);
+  assert.equal(report.summary.complete, false);
+  assert.ok(report.skipped.some((item) => /ZIP uncompressed total size limit reached|Total scan byte limit/.test(item.reason)));
 });

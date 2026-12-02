@@ -28,7 +28,7 @@ Assume a skill may be intentionally malicious, compromised in a supply-chain upd
 |---------|----------------|
 | No execution | Scanned scripts are never executed, imported, installed, or sourced |
 | Offline default | Core scan path makes no network requests and has no runtime dependencies |
-| Resource bounds | File count, file size, directory count, and traversal depth are limited |
+| Resource bounds | File count, per-file size, aggregate scan bytes, directory count, and traversal depth are bounded; ZIP archives also have per-archive decompression limits |
 | Symlink handling | Symbolic links are not followed during directory discovery |
 | Safe reads | Regular files are opened through file descriptors; device/inode and metadata checks are applied where supported |
 | Safe output writes | Reports, baselines, and integrity locks reject final-component symlinks and atomically replace existing regular files |
