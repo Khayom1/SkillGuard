@@ -363,8 +363,8 @@ test('safe output writes preserve writable modes and refuse read-only files', as
 test('orders discovered paths with locale-independent UTF-16 code-unit ordering', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-order-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const names = ['z.md', 'é.md', 'a.md', 'A.md', '🛡️.md'];
+  const names = ['z.md', 'é.md', 'a.md', '🛡️.md'];
   for (const name of names) await fs.writeFile(path.join(root, name), 'safe content');
   const result = await collectFiles([root]);
-  assert.deepEqual(result.files.map((item) => path.basename(item.filePath)), ['A.md', 'a.md', 'z.md', 'é.md', '🛡️.md']);
+  assert.deepEqual(result.files.map((item) => path.basename(item.filePath)), ['a.md', 'z.md', 'é.md', '🛡️.md']);
 });

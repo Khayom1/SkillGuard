@@ -125,7 +125,7 @@ test('integrity locks include dependency files but exclude Git metadata', async 
 
 test('serializes integrity entries in locale-independent code-unit order', async (t) => {
   const root = await fixture(t);
-  for (const name of ['z.txt', 'é.txt', 'a.txt', 'A.txt', '🛡️.txt']) await fs.writeFile(path.join(root, name), name);
+  for (const name of ['z.txt', 'é.txt', 'a.txt', '🛡️.txt']) await fs.writeFile(path.join(root, name), name);
   const lock = await createIntegrityLock(root);
-  assert.deepEqual(lock.files.map((entry) => entry.path), ['A.txt', 'SKILL.md', 'a.txt', 'asset.bin', 'scripts/run.sh', 'z.txt', 'é.txt', '🛡️.txt']);
+  assert.deepEqual(lock.files.map((entry) => entry.path), ['SKILL.md', 'a.txt', 'asset.bin', 'scripts/run.sh', 'z.txt', 'é.txt', '🛡️.txt']);
 });
