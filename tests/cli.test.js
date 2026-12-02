@@ -9,6 +9,20 @@ import os from 'node:os';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(root, 'src', 'cli.js');
 const run = (args) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8' });
+const runMcp = (message, { contentLength = false, timeout = 10000 } = {}) => {
+  const body = JSON.stringify(message);
+  const input = contentLength
+    ? `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`
+    : body + '\n';
+  return spawnSync(process.execPath, [cli, 'mcp'], {
+    cwd: root, input, encoding: 'utf8', timeout
+  });
+};
+const parseMcpResponse = (result) => {
+  const lines = result.stdout.split(/\r?\n/u).filter(Boolean);
+  assert.equal(lines.length, 1, result.stdout);
+  return JSON.parse(lines[0]);
+};
 
 test('CLI prints help', () => {
   const result = run(['--help']);
@@ -191,12 +205,7 @@ test('MCP integrity lock refuses symlink outputs without modifying their targets
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  const separator = result.stdout.indexOf('\r\n\r\n');
-  assert.notEqual(separator, -1, result.stdout);
-  const header = result.stdout.slice(0, separator);
-  const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
-  assert.ok(Number.isSafeInteger(length) && length >= 0);
-  const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
+  const response = parseMcpResponse(result);
   assert.equal(response.id, 1);
   assert.match(response.error?.message ?? response.result?.content?.[0]?.text ?? '', /symbolic link/i);
   assert.equal(await fs.readFile(target, 'utf8'), 'keep this file');
@@ -218,11 +227,7 @@ test('MCP scan rejects paths outside its working directory', async (t) => {
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  const separator = result.stdout.indexOf('\r\n\r\n');
-  assert.notEqual(separator, -1, result.stdout);
-  const header = result.stdout.slice(0, separator);
-  const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
-  const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
+  const response = parseMcpResponse(result);
   assert.equal(response.id, 2);
   assert.match(response.error?.message ?? response.result?.content?.[0]?.text ?? '', /working directory/i);
   assert.equal(result.stdout.includes('PRIVATE TEST DATA'), false);
@@ -248,14 +253,49 @@ test('MCP lock output must remain inside the selected skill directory', async (t
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  const separator = result.stdout.indexOf('\r\n\r\n');
-  assert.notEqual(separator, -1, result.stdout);
-  const header = result.stdout.slice(0, separator);
-  const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
-  const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
+  const response = parseMcpResponse(result);
   assert.equal(response.id, 3);
   assert.match(response.error?.message ?? response.result?.content?.[0]?.text ?? '', /inside the selected skill directory/i);
   assert.equal(await fs.readFile(output, 'utf8'), 'keep this file');
+});
+
+test('MCP stdio uses newline-delimited JSON-RPC requests and responses', () => {
+  const result = runMcp({
+    jsonrpc: '2.0',
+    id: 0,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: 'skillguard-test', version: '1.0.0' }
+    }
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.endsWith('\n'), true);
+  assert.equal(result.stdout.includes('Content-Length:'), false);
+  const response = parseMcpResponse(result);
+  assert.equal(response.jsonrpc, '2.0');
+  assert.equal(response.id, 0);
+  assert.equal(response.result.protocolVersion, '2024-11-05');
+});
+
+test('MCP stdio handles notifications without sending responses', () => {
+  const result = runMcp({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+});
+
+test('MCP stdio accepts legacy Content-Length input but responds with newline framing', () => {
+  const result = runMcp({ jsonrpc: '2.0', id: 'legacy', method: 'ping' }, { contentLength: true });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.endsWith('\n'), true);
+  assert.equal(result.stdout.includes('Content-Length:'), false);
+  const response = parseMcpResponse(result);
+  assert.equal(response.id, 'legacy');
+  assert.deepEqual(response.result, {});
 });
 
 test('MCP server rejects oversized Content-Length headers', () => {
@@ -286,11 +326,7 @@ test('MCP scan reports whether the requested failOn threshold is exceeded', asyn
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  const separator = result.stdout.indexOf('\r\n\r\n');
-  assert.notEqual(separator, -1, result.stdout);
-  const header = result.stdout.slice(0, separator);
-  const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
-  const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
+  const response = parseMcpResponse(result);
   assert.equal(response.id, 4);
   assert.equal(response.error, undefined);
   const report = JSON.parse(response.result.content[0].text);
