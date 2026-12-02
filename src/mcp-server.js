@@ -63,10 +63,33 @@ async function resolvePathWithin(root, value, label) {
   return absolute;
 }
 
-function send(message) {
-  const body = JSON.stringify(message);
-  const frame = `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`;
-  process.stdout.write(frame);
+async function send(message) {
+  let body = JSON.stringify(message);
+  if (Buffer.byteLength(body, 'utf8') > MAX_MCP_MESSAGE_BYTES) {
+    const id = message && typeof message === 'object' && Object.hasOwn(message, 'id')
+      ? message.id
+      : null;
+    body = JSON.stringify({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        content: [{
+          type: 'text',
+          text: 'MCP response exceeds the 16 MiB safety limit; narrow the scan target or use CLI report output.'
+        }],
+        isError: true
+      }
+    });
+  }
+
+  // Wait for each write callback before producing another response. This keeps
+  // stdout backpressure from accumulating an unbounded queue of MCP frames.
+  await new Promise((resolve, reject) => {
+    process.stdout.write(body + '\n', (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
 }
 
 function toolList() {
@@ -163,14 +186,14 @@ async function handleMessage(message) {
     typeof message.method !== 'string' ||
     !validId
   ) {
-    send({ jsonrpc: '2.0', id: responseId, error: { code: -32600, message: 'Invalid Request' } });
+    await send({ jsonrpc: '2.0', id: responseId, error: { code: -32600, message: 'Invalid Request' } });
     return;
   }
 
   const { method, params } = message;
   if (method === 'initialize') {
     if (!hasId) return;
-    send({
+    await send({
       jsonrpc: '2.0',
       id,
       result: {
@@ -183,24 +206,24 @@ async function handleMessage(message) {
   }
   if (method === 'notifications/initialized' || method === 'initialized') return;
   if (method === 'tools/list') {
-    if (hasId) send({ jsonrpc: '2.0', id, result: toolList() });
+    if (hasId) await send({ jsonrpc: '2.0', id, result: toolList() });
     return;
   }
   if (method === 'tools/call') {
     if (!hasId) return;
     if (!params || typeof params !== 'object' || Array.isArray(params) || typeof params.name !== 'string') {
-      send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params' } });
+      await send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params' } });
       return;
     }
     try {
       const result = await callTool(params.name, params.arguments ?? {});
-      send({ jsonrpc: '2.0', id, result });
+      await send({ jsonrpc: '2.0', id, result });
     } catch (error) {
-      send({
+      await send({
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: error.message }],
+          content: [{ type: 'text', text: (error instanceof Error ? error.message : String(error)).slice(0, 4096) }],
           isError: true
         }
       });
@@ -208,11 +231,11 @@ async function handleMessage(message) {
     return;
   }
   if (method === 'ping') {
-    if (hasId) send({ jsonrpc: '2.0', id, result: {} });
+    if (hasId) await send({ jsonrpc: '2.0', id, result: {} });
     return;
   }
   if (hasId) {
-    send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found: ' + method } });
+    await send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found: ' + method } });
   }
 }
 async function main() {
@@ -247,7 +270,7 @@ async function main() {
         try {
           message = JSON.parse(body);
         } catch {
-          send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+          await send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
           return;
         }
         await handleMessage(message);
