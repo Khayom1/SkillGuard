@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Stream filesystem directory enumeration through bounded directory handles; share file, unique-directory, and entry budgets across multi-path scans and integrity lock operations, apply the file budget to ZIP text members, discard partial directory listings on exhaustion, and preserve fail-closed incomplete-scan reporting.
-- Bound actual ZIP decompression output per member and across the archive, even when ZIP metadata understates uncompressed sizes; read archives through checked regular-file descriptors.
+- Bound actual ZIP decompression output per member and across the archive, including bytes emitted by failed or oversized members, even when ZIP metadata understates uncompressed sizes; read archives through checked regular-file descriptors.
 - Reject ambiguous ZIP end-of-central-directory signatures and inconsistent central-directory bounds so archive comments or malformed metadata cannot make a non-empty archive appear empty.
 - Validate local ZIP headers against central-directory metadata, reject overlapping member records and data ranges that cross into the central directory, and report traversal directory entries.
 - Verify each decompressed ZIP member's actual byte length and CRC-32 against its metadata; count decompressed bytes toward archive limits even when integrity validation rejects a member.

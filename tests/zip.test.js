@@ -108,6 +108,25 @@ test('bounds decompressed ZIP output when the declared member size is understate
   ));
 });
 
+test('charges output from rejected oversized members against the archive-wide budget', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'oversized.txt', content: Buffer.alloc(11, 0x41), declaredSize: 0 },
+    { name: 'after.txt', content: 'after' }
+  ]);
+  const result = await readZipTextMembers(archivePath, {
+    maxUncompressedFile: 10,
+    maxUncompressedTotal: 10
+  });
+
+  assert.equal(result.members.length, 0);
+  assert.ok(result.skipped.some((item) =>
+    item.file === 'oversized.txt' && /total size limit/i.test(item.reason)
+  ));
+  assert.ok(result.skipped.some((item) =>
+    item.file === 'after.txt' && /total size limit/i.test(item.reason)
+  ));
+});
+
 test('enforces aggregate decompressed output limits using actual member sizes', async (t) => {
   const archivePath = await writeArchive(t, [
     { name: 'first.txt', content: '123456' },

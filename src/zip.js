@@ -1,9 +1,43 @@
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { promisify, TextDecoder } from 'node:util';
+import { TextDecoder } from 'node:util';
 import { readRegularFile } from './safe-fs.js';
 
-const inflateRaw = promisify(zlib.inflateRaw);
+function inflateRawBounded(compressed, maxOutputLength) {
+  return new Promise((resolve, reject) => {
+    const inflater = zlib.createInflateRaw({ chunkSize: 64 });
+    const chunks = [];
+    let outputBytes = 0;
+    let settled = false;
+
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      error.outputBytes = outputBytes;
+      inflater.destroy();
+      reject(error);
+    };
+
+    inflater.on('data', (chunk) => {
+      if (settled) return;
+      outputBytes += chunk.length;
+      if (outputBytes > maxOutputLength) {
+        const error = new Error('ZIP decompressed output exceeds its budget.');
+        error.code = 'ERR_BUFFER_TOO_LARGE';
+        fail(error);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    inflater.once('error', fail);
+    inflater.once('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks, outputBytes));
+    });
+    inflater.end(compressed);
+  });
+}
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
 const DEFAULTS = Object.freeze({
@@ -386,9 +420,11 @@ export async function readZipTextMembers(archivePath, options = {}) {
     let raw;
     try {
       raw = compression === 0
-        ? Buffer.from(compressed)
-        : await inflateRaw(compressed, { maxOutputLength: outputLimit });
+        ? compressed
+        : await inflateRawBounded(compressed, outputLimit);
     } catch (error) {
+      // Preserve output already emitted before a malformed or oversized member failed.
+      uncompressedTotal += error?.outputBytes ?? 0;
       if (error?.code === 'ERR_BUFFER_TOO_LARGE') {
         const reason = remainingTotal <= limits.maxUncompressedFile
           ? 'ZIP uncompressed total size limit reached.'
@@ -399,6 +435,8 @@ export async function readZipTextMembers(archivePath, options = {}) {
       }
       continue;
     }
+    // Charge all produced bytes before validating metadata or content.
+    uncompressedTotal += raw.length;
     if (raw.length > limits.maxUncompressedFile) {
       skipped.push({ file: name, reason: 'Decompressed ZIP entry exceeds size limit.' });
       continue;
@@ -407,8 +445,6 @@ export async function readZipTextMembers(archivePath, options = {}) {
       skipped.push({ file: name, reason: 'ZIP uncompressed total size limit reached.' });
       continue;
     }
-    // Account for every decompressed byte, including members rejected by integrity checks.
-    uncompressedTotal += raw.length;
     if (raw.length !== uncompressedSize) {
       skipped.push({ file: name, reason: 'ZIP decompressed size does not match its declared size.' });
       continue;

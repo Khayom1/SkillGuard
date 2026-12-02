@@ -24,7 +24,7 @@ skillguard ./skill-bundle.zip
 - Path traversal (`../`) and absolute paths are rejected
 - Windows-ambiguous path segments are skipped: trailing dots/spaces, reserved device names (including names with extensions), alternate data stream colons, and characters forbidden in Win32 filenames. This prevents names such as `.. /file.txt` from becoming traversal after Windows path normalization
 - Symlink entries are rejected
-- Entry count, compressed sizes, and actual decompressed output per member and across the whole archive are bounded, even if ZIP size metadata is understated
+- Entry count, compressed sizes, and actual decompressed output per member and across the whole archive are bounded, even if ZIP size metadata is understated; output emitted before a member fails or exceeds its cap is still charged to the archive-wide budget
 - Ambiguous end-of-central-directory signatures, unsupported multi-disk/ZIP64 metadata, and inconsistent central-directory bounds are rejected
 - Local headers must match central-directory names, flags, methods, and declared sizes; overlapping local records and member data crossing into the central directory are rejected
 - Filenames marked as UTF-8 are decoded strictly; malformed UTF-8 and non-ASCII legacy names without the UTF-8 flag are rejected rather than silently mis-decoded
