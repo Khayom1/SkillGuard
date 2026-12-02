@@ -8,6 +8,7 @@ import { analyzeFile } from '../src/analyze.js';
 import { formatText, toMarkdown, toSarif } from '../src/reporters.js';
 import { applyRulePacks, loadRulePack } from '../src/packs.js';
 import { createReport } from '../src/scanner.js';
+import { sanitizeAndRedactText } from '../src/sanitize.js';
 import { compareCodeUnits } from '../src/order.js';
 
 test('flags a mixed-script homoglyph token and ignores a bilingual sentence', () => {
@@ -296,4 +297,10 @@ test('sorts report findings with locale-independent UTF-16 code-unit ordering', 
     filesScanned: paths.length
   });
   assert.deepEqual(report.findings.map((finding) => finding.file), ['A.md', 'a.md', 'z.md', 'é.md', '🛡️.md']);
+});
+
+
+test('renders Unicode line separators and bidi format controls visibly', () => {
+  const unsafe = 'before\u2028middle\u2029\u061C\u206Aafter';
+  assert.equal(sanitizeAndRedactText(unsafe), 'before[U+2028]middle[U+2029][U+061C][U+206A]after');
 });

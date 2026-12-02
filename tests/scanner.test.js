@@ -338,3 +338,14 @@ test('detects jailbreak-style role override', () => {
   });
   assert.ok(findings.some((item) => item.ruleId === 'SG003'));
 });
+
+
+test('detects Unicode line and paragraph separators and deprecated bidi controls', () => {
+  const content = `${validSkill}\nfirst\u2028separator\nsecond\u2029separator\nthird\u061Cmark\nfourth\u206Amark`;
+  const findings = analyzeFile({ filePath: 'demo-skill/SKILL.md', content }).filter((item) => item.ruleId === 'SG001');
+  assert.equal(findings.length, 4);
+  assert.match(findings[0].snippet, /\\[U\\+2028\\]/u);
+  assert.match(findings[1].snippet, /\\[U\\+2029\\]/u);
+  assert.match(findings[2].snippet, /\\[U\\+061C\\]/u);
+  assert.match(findings[3].snippet, /\\[U\\+206A\\]/u);
+});

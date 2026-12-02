@@ -23,8 +23,11 @@ export const SECRET_PATTERNS = [
   { regex: /\b(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|GROQ_API_KEY)\s*[:=]\s*['"]?[A-Za-z0-9_-]{16,}/gi, label: 'LLM provider key assignment' }
 ];
 
+export const UNSAFE_UNICODE_PATTERN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u;
+const SANITIZE_UNICODE_GLOBAL_PATTERN = /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/gu;
+
 function sanitizeSnippet(value) {
-  return String(value).replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu, (character) => {
+  return String(value).replace(SANITIZE_UNICODE_GLOBAL_PATTERN, (character) => {
     const code = character.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
     return '[U+' + code + ']';
   });

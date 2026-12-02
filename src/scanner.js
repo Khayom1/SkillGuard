@@ -3,7 +3,7 @@ import { compareCodeUnits } from './order.js';
 import { parseFrontmatter } from './frontmatter.js';
 import { RULES, SCORE_PENALTY } from './rules.js';
 import { VERSION } from './version.js';
-import { SECRET_PATTERNS, sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
+import { SECRET_PATTERNS, UNSAFE_UNICODE_PATTERN, sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
 export { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
 
 const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
@@ -27,14 +27,13 @@ function addFinding(findings, file, line, ruleId, message, snippet = '', extra =
 function checkUnicode(text, file, findings) {
   const lines = text.split(/\r?\n/);
   lines.forEach((line, index) => {
-    const match = line.match(/[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u0000-\u0008\u000B\u000C\u000E-\u001F]/u);
+    const match = line.match(UNSAFE_UNICODE_PATTERN);
     if (match) {
       const code = `U+${match[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
-      addFinding(findings, file, index + 1, 'SG001', `Hidden or control character detected (${code}).`, line.replace(/[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu, '�'));
+      addFinding(findings, file, index + 1, 'SG001', `Hidden or control character detected (${code}).`, sanitizeAndRedactSnippet(line));
     }
   });
 }
-
 
 function checkSecrets(text, file, findings) {
   const lines = text.split(/\r?\n/);
