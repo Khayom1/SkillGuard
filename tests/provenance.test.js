@@ -33,3 +33,14 @@ test('records scanner version and inspected-text hashes', async () => {
   assert.equal(provenance.contentHashes[0].sha256.length, 64);
   assert.match(provenance.notes.join(' '), /not a safety certification/i);
 });
+
+
+test('redacts recognized credentials from provenance paths', async () => {
+  const token = 'ghp_' + 'Q'.repeat(36);
+  const provenance = await buildProvenance({
+    roots: [],
+    files: [{ filePath: 'skills/' + token + '.md', content: 'safe content' }]
+  });
+  assert.equal(provenance.contentHashes[0].file.includes(token), false);
+  assert.match(provenance.contentHashes[0].file, /\[REDACTED\]/u);
+});

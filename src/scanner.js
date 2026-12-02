@@ -2,63 +2,25 @@ import path from 'node:path';
 import { parseFrontmatter } from './frontmatter.js';
 import { RULES, SCORE_PENALTY } from './rules.js';
 import { VERSION } from './version.js';
+import { SECRET_PATTERNS, sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
+export { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
 
 const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
-const SECRET_PATTERNS = [
-  { regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g, label: 'private key block' },
-  { regex: /\bAKIA[0-9A-Z]{16}\b/g, label: 'AWS access key ID' },
-  { regex: /\bASIA[0-9A-Z]{16}\b/g, label: 'AWS temporary access key ID' },
-  { regex: /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g, label: 'GitHub token' },
-  { regex: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, label: 'GitHub fine-grained token' },
-  { regex: /\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b/g, label: 'API-key-like token' },
-  { regex: /\bsk-ant-api\d{2}-[A-Za-z0-9_-]{20,}\b/g, label: 'Anthropic API key' },
-  { regex: /\b(?:xox[baprs]-)[A-Za-z0-9-]{10,}\b/g, label: 'Slack token' },
-  { regex: /\bAIza[0-9A-Za-z_-]{35}\b/g, label: 'Google API key' },
-  { regex: /\bglpat-[A-Za-z0-9_-]{20,}\b/g, label: 'GitLab personal access token' },
-  { regex: /\bnpm_[A-Za-z0-9]{36}\b/g, label: 'npm access token' },
-  { regex: /\bhf_[A-Za-z0-9]{30,}\b/g, label: 'Hugging Face token' },
-  { regex: /\bpypi-[A-Za-z0-9_-]{50,}\b/g, label: 'PyPI token' },
-  { regex: /\bdckr_pat_[A-Za-z0-9_-]{20,}\b/g, label: 'Docker Hub personal access token' },
-  { regex: /\bsk_live_[A-Za-z0-9]{24,}\b/g, label: 'Stripe live secret key' },
-  { regex: /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/g, label: 'Telegram bot token' },
-  { regex: /\b(?:aws_secret_access_key|secret_access_key)\s*[:=]\s*['"]?[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])/gi, label: 'AWS secret access key assignment' },
-  { regex: /\bxai-[A-Za-z0-9_-]{20,}\b/g, label: 'xAI API key' },
-  { regex: /\bBearer\s+[A-Za-z0-9._\-]{30,}\b/g, label: 'Bearer token' },
-  { regex: /\beya[A-Za-z0-9_-]{10,}\.[A-Za-z0-9._-]{10,}\.[A-Za-z0-9._-]{10,}\b/g, label: 'JWT-like token' },
-  { regex: /\bAZURE_[A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)\s*[:=]\s*['"][^'"\n]{8,}/gi, label: 'Azure secret assignment' },
-  { regex: /\b(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|GROQ_API_KEY)\s*[:=]\s*['"]?[A-Za-z0-9_-]{16,}/gi, label: 'LLM provider key assignment' }
-];
-
-function sanitizeSnippet(value) {
-  return String(value).replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu, (character) => {
-    const code = character.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
-    return `[U+${code}]`;
-  });
-}
-
-export function sanitizeAndRedactText(value) {
-  return sanitizeSnippet(redactSecretValues(String(value)));
-}
-
-export function sanitizeAndRedactSnippet(value, maxLength = 180) {
-  const limit = Number.isSafeInteger(maxLength) && maxLength >= 0 ? maxLength : 180;
-  return sanitizeAndRedactText(value).trim().slice(0, limit);
-}
 
 function addFinding(findings, file, line, ruleId, message, snippet = '', extra = {}) {
   const rule = RULE_BY_ID.get(ruleId);
   if (!rule) return;
   findings.push({
+    ...extra,
     ruleId,
     ruleName: rule.name,
     severity: rule.severity,
     confidence: 'heuristic',
     evidence: 'static-pattern',
-    message,
+    message: sanitizeAndRedactText(message),
     file: sanitizeAndRedactText(file),
     line,
-    snippet: sanitizeAndRedactSnippet(snippet),
-    ...extra
+    snippet: sanitizeAndRedactSnippet(snippet)
   });
 }
 
@@ -73,15 +35,6 @@ function checkUnicode(text, file, findings) {
   });
 }
 
-function redactSecretValues(line) {
-  let safeLine = line;
-  for (const { regex } of SECRET_PATTERNS) {
-    const flags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
-    const redactor = new RegExp(regex.source, flags);
-    safeLine = safeLine.replace(redactor, '[REDACTED]');
-  }
-  return safeLine;
-}
 
 function checkSecrets(text, file, findings) {
   const lines = text.split(/\r?\n/);
@@ -91,7 +44,7 @@ function checkSecrets(text, file, findings) {
     while ((match = item.regex.exec(text)) !== null) {
       const line = text.slice(0, match.index).split('\n').length;
       const sourceLine = lines[line - 1] ?? '';
-      const safeSnippet = redactSecretValues(sourceLine);
+      const safeSnippet = sanitizeAndRedactSnippet(sourceLine);
       addFinding(findings, file, line, 'SG005', `Possible ${item.label} found: [REDACTED].`, safeSnippet);
       if (match[0].length === 0) item.regex.lastIndex += 1;
     }
@@ -363,28 +316,139 @@ export function analyzeFile({ filePath, content }) {
   return findings;
 }
 
+function safeReportString(value, maxLength = 2048, fallback = '') {
+  const text = typeof value === 'string'
+    ? value
+    : typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : fallback;
+  return sanitizeAndRedactText(text).slice(0, maxLength);
+}
+
+function normalizeFinding(finding) {
+  if (!finding || typeof finding !== 'object' || Array.isArray(finding)) return null;
+  const rawRuleId = safeReportString(finding.ruleId, 64);
+  const ruleId = /^[A-Za-z0-9._-]{2,64}$/u.test(rawRuleId) ? rawRuleId : 'CUSTOM';
+  const severity = ['critical', 'high', 'medium', 'low'].includes(finding.severity) ? finding.severity : 'low';
+  const line = Number.isSafeInteger(finding.line) && finding.line > 0 ? finding.line : 1;
+  const normalized = {
+    ruleId,
+    ruleName: safeReportString(finding.ruleName, 160, rawRuleId || ruleId) || ruleId,
+    severity,
+    confidence: safeReportString(finding.confidence, 32, 'heuristic') || 'heuristic',
+    evidence: safeReportString(finding.evidence, 64, 'static-pattern') || 'static-pattern',
+    message: safeReportString(finding.message, 2048),
+    file: safeReportString(finding.file, 2048, '<unknown>') || '<unknown>',
+    line,
+    snippet: sanitizeAndRedactSnippet(typeof finding.snippet === 'string' ? finding.snippet : '', 180)
+  };
+  if (typeof finding.pack === 'string') normalized.pack = safeReportString(finding.pack, 120);
+  return normalized;
+}
+
+function normalizeSkippedItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) {
+    return { file: '<unknown>', reason: 'Unspecified item was skipped.' };
+  }
+  return {
+    file: safeReportString(item.file, 2048, '<unknown>') || '<unknown>',
+    reason: safeReportString(item.reason, 2048, 'Unspecified item was skipped.') || 'Unspecified item was skipped.'
+  };
+}
+
+function normalizeProvenance(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const git = value.git && typeof value.git === 'object' && !Array.isArray(value.git)
+    ? {
+        commit: typeof value.git.commit === 'string' ? safeReportString(value.git.commit, 40) : null,
+        ref: typeof value.git.ref === 'string' ? safeReportString(value.git.ref, 256) : null,
+        source: typeof value.git.source === 'string' ? safeReportString(value.git.source, 32) : null
+      }
+    : null;
+  const contentHashes = Array.isArray(value.contentHashes)
+    ? value.contentHashes.slice(0, 2000).filter((item) => item && typeof item === 'object' && typeof item.sha256 === 'string' && /^[a-f0-9]{64}$/iu.test(item.sha256)).map((item) => ({
+        file: safeReportString(item.file, 2048),
+        sha256: item.sha256.toLowerCase(),
+        bytes: Number.isSafeInteger(item.bytes) && item.bytes >= 0 ? item.bytes : 0
+      }))
+    : [];
+  const notes = Array.isArray(value.notes) ? value.notes.slice(0, 20).map((note) => safeReportString(note, 512)) : [];
+  return {
+    scannedAt: safeReportString(value.scannedAt, 64),
+    scannerVersion: safeReportString(value.scannerVersion, 64),
+    git,
+    contentHashes,
+    notes
+  };
+}
+
+export function normalizeReportForOutput(report) {
+  const source = report && typeof report === 'object' && !Array.isArray(report) ? report : {};
+  const findings = Array.isArray(source.findings) ? source.findings.map(normalizeFinding).filter(Boolean) : [];
+  const skipped = Array.isArray(source.skipped) ? source.skipped.map(normalizeSkippedItem) : [];
+  const counts = {
+    critical: findings.filter((item) => item.severity === 'critical').length,
+    high: findings.filter((item) => item.severity === 'high').length,
+    medium: findings.filter((item) => item.severity === 'medium').length,
+    low: findings.filter((item) => item.severity === 'low').length
+  };
+  const rawSummary = source.summary && typeof source.summary === 'object' && !Array.isArray(source.summary) ? source.summary : {};
+  const rawScore = Number.isFinite(rawSummary.score) ? Math.round(rawSummary.score) : 100;
+  const summary = {
+    score: Math.min(100, Math.max(0, rawScore)),
+    grade: safeReportString(rawSummary.grade, 4, 'A') || 'A',
+    filesScanned: Number.isSafeInteger(rawSummary.filesScanned) && rawSummary.filesScanned >= 0 ? rawSummary.filesScanned : 0,
+    complete: rawSummary.complete === undefined ? skipped.length === 0 : rawSummary.complete === true && skipped.length === 0,
+    skipped: skipped.length,
+    findings: findings.length,
+    critical: counts.critical,
+    high: counts.high,
+    medium: counts.medium,
+    low: counts.low
+  };
+  for (const [key, value] of Object.entries(rawSummary)) {
+    if (Object.hasOwn(summary, key)) continue;
+    if (typeof value === 'string') summary[key] = safeReportString(value, 256);
+    else if (typeof value === 'number' && Number.isFinite(value)) summary[key] = value;
+    else if (typeof value === 'boolean' || value === null) summary[key] = value;
+  }
+  const provenance = normalizeProvenance(source.provenance);
+  return {
+    tool: safeReportString(source.tool, 64, 'SkillGuard') || 'SkillGuard',
+    version: safeReportString(source.version, 64, VERSION) || VERSION,
+    root: safeReportString(source.root, 2048, '.') || '.',
+    summary,
+    findings,
+    skipped,
+    ...(provenance ? { provenance } : {})
+  };
+}
+
 export function createReport({ findings, filesScanned, skipped = [], root = '.' }) {
+  if (!Array.isArray(findings)) throw new TypeError('findings must be an array.');
+  const normalizedFindings = findings.map(normalizeFinding).filter(Boolean);
   const unique = new Map();
-  for (const finding of findings) {
-    const key = [finding.ruleId, finding.file, finding.line].join(':');
+  for (const finding of normalizedFindings) {
+    const key = JSON.stringify([finding.ruleId, finding.file, finding.line]);
     if (!unique.has(key)) unique.set(key, finding);
   }
   const sorted = [...unique.values()].sort((a, b) => {
     const rank = { critical: 0, high: 1, medium: 2, low: 3 };
     return rank[a.severity] - rank[b.severity] || a.file.localeCompare(b.file) || a.line - b.line;
   });
+  const normalizedSkipped = Array.isArray(skipped) ? skipped.map(normalizeSkippedItem) : [];
   const penalty = sorted.reduce((total, item) => total + (SCORE_PENALTY[item.severity] ?? 0), 0);
   const score = Math.max(0, 100 - penalty);
   return {
     tool: 'SkillGuard',
     version: VERSION,
-    root,
+    root: safeReportString(root, 2048, '.') || '.',
     summary: {
       score,
       grade: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 65 ? 'C' : score >= 45 ? 'D' : 'F',
-      filesScanned,
-      complete: skipped.length === 0,
-      skipped: skipped.length,
+      filesScanned: Number.isSafeInteger(filesScanned) && filesScanned >= 0 ? filesScanned : 0,
+      complete: normalizedSkipped.length === 0,
+      skipped: normalizedSkipped.length,
       findings: sorted.length,
       critical: sorted.filter((x) => x.severity === 'critical').length,
       high: sorted.filter((x) => x.severity === 'high').length,
@@ -392,7 +456,7 @@ export function createReport({ findings, filesScanned, skipped = [], root = '.' 
       low: sorted.filter((x) => x.severity === 'low').length
     },
     findings: sorted,
-    skipped
+    skipped: normalizedSkipped
   };
 }
 

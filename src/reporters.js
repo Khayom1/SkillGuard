@@ -1,12 +1,50 @@
 import { RULES } from './rules.js';
+import { normalizeReportForOutput } from './scanner.js';
+import { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
 
 const COLOR = {
   reset: '\u001b[0m', bold: '\u001b[1m', red: '\u001b[31m', yellow: '\u001b[33m', cyan: '\u001b[36m', green: '\u001b[32m', gray: '\u001b[90m'
 };
 
+
+const MARKDOWN_TICK = String.fromCharCode(96);
+
+function markdownInline(value) {
+  return sanitizeAndRedactText(value)
+    .replace(/\r?\n/gu, ' ')
+    .replace(/([\\*_{}\[\]()#+.!|<>~-])/gu, '\\$1')
+    .replaceAll(MARKDOWN_TICK, '\\' + MARKDOWN_TICK);
+}
+
+function markdownCode(value) {
+  const text = sanitizeAndRedactText(value).replace(/\r?\n/gu, ' ');
+  const runs = text.match(new RegExp(MARKDOWN_TICK + '+', 'g')) ?? [];
+  const longest = runs.reduce((max, run) => Math.max(max, run.length), 0);
+  const delimiter = MARKDOWN_TICK.repeat(Math.max(1, longest + 1));
+  const padding = text.startsWith(MARKDOWN_TICK) || text.endsWith(MARKDOWN_TICK) ? ' ' : '';
+  return delimiter + padding + text + padding + delimiter;
+}
+
+function markdownBlock(value) {
+  const text = sanitizeAndRedactSnippet(value, 2048);
+  const runs = text.match(new RegExp(MARKDOWN_TICK + '+', 'g')) ?? [];
+  const longest = runs.reduce((max, run) => Math.max(max, run.length), 0);
+  const fence = MARKDOWN_TICK.repeat(Math.max(3, longest + 1));
+  return fence + '\n' + text + '\n' + fence;
+}
+
+function artifactUri(value) {
+  const normalized = sanitizeAndRedactText(value).replaceAll('\\', '/');
+  return normalized.split('/').map((segment) => {
+    try { return encodeURIComponent(segment); }
+    catch { return encodeURIComponent(segment.replace(/[\uD800-\uDFFF]/gu, '�')); }
+  }).join('/');
+}
+
 function paint(text, color, enabled) { return enabled ? `${COLOR[color]}${text}${COLOR.reset}` : text; }
 
 export function formatText(report, options = {}) {
+  report = normalizeReportForOutput(report);
   const color = options.color === true;
   const { summary } = report;
   const lines = [];
@@ -36,38 +74,43 @@ export function formatText(report, options = {}) {
 }
 
 export function toMarkdown(report) {
+  report = normalizeReportForOutput(report);
   const { summary } = report;
   const lines = [];
   lines.push('# SkillGuard security audit');
   lines.push('');
-  lines.push(`- Score: **${summary.score}/100** (grade ${summary.grade})`);
-  lines.push(`- Files: ${summary.filesScanned}`);
-  lines.push(`- Findings: ${summary.findings} (critical ${summary.critical}, high ${summary.high}, medium ${summary.medium}, low ${summary.low})`);
-  lines.push(`- Skipped: ${summary.skipped} · ${summary.complete ? 'complete' : 'incomplete'}`);
-  if (summary.suppressed) lines.push(`- Suppressed by baseline: ${summary.suppressed}`);
+  lines.push('- Score: **' + summary.score + '/100** (grade ' + markdownInline(summary.grade) + ')');
+  lines.push('- Files: ' + summary.filesScanned);
+  lines.push('- Findings: ' + summary.findings + ' (critical ' + summary.critical + ', high ' + summary.high + ', medium ' + summary.medium + ', low ' + summary.low + ')');
+  lines.push('- Skipped: ' + summary.skipped + ' · ' + (summary.complete ? 'complete' : 'incomplete'));
+  if (summary.suppressed) lines.push('- Suppressed by baseline: ' + summary.suppressed);
   if (report.provenance) {
-    lines.push(`- Scanner: ${report.provenance.scannerVersion}`);
-    lines.push(`- Scanned at: ${report.provenance.scannedAt}`);
-    if (report.provenance.git?.commit) lines.push(`- Local git: \`${report.provenance.git.commit}\`${report.provenance.git.ref ? ` (${report.provenance.git.ref})` : ''}`);
+    lines.push('- Scanner: ' + markdownInline(report.provenance.scannerVersion));
+    lines.push('- Scanned at: ' + markdownInline(report.provenance.scannedAt));
+    if (report.provenance.git?.commit) {
+      lines.push('- Local git: ' + markdownCode(report.provenance.git.commit) + (report.provenance.git.ref ? ' (' + markdownInline(report.provenance.git.ref) + ')' : ''));
+    }
   }
   lines.push('');
   if (!report.findings.length) lines.push('No findings matched SkillGuard rules.');
   for (const item of report.findings) {
-    lines.push(`## ${item.severity.toUpperCase()} ${item.ruleId}`);
+    lines.push('## ' + markdownInline(item.severity.toUpperCase()) + ' ' + markdownInline(item.ruleId));
     lines.push('');
-    lines.push(`- Location: \`${item.file}:${item.line}\``);
-    lines.push(`- Confidence: ${item.confidence ?? 'heuristic'} (${item.evidence ?? 'static-pattern'})`);
-    lines.push(`- ${item.message}`);
-    if (item.snippet) lines.push('');
-    if (item.snippet) lines.push('```');
-    if (item.snippet) lines.push(item.snippet);
-    if (item.snippet) lines.push('```');
+    lines.push('- Location: ' + markdownCode(item.file + ':' + item.line));
+    lines.push('- Confidence: ' + markdownInline(item.confidence) + ' (' + markdownInline(item.evidence) + ')');
+    lines.push('- ' + markdownInline(item.message));
+    if (item.snippet) {
+      lines.push('');
+      lines.push(markdownBlock(item.snippet));
+    }
     lines.push('');
   }
-  if (report.skipped?.length) {
+  if (report.skipped.length) {
     lines.push('## Skipped');
     lines.push('');
-    for (const item of report.skipped.slice(0, 20)) lines.push(`- \`${item.file}\`: ${item.reason}`);
+    for (const item of report.skipped.slice(0, 20)) {
+      lines.push('- ' + markdownCode(item.file) + ': ' + markdownInline(item.reason));
+    }
   }
   lines.push('');
   lines.push('> SkillGuard is heuristic static analysis. A clean report does not prove a skill is safe.');
@@ -75,6 +118,21 @@ export function toMarkdown(report) {
 }
 
 export function toSarif(report) {
+  report = normalizeReportForOutput(report);
+  const builtinIds = new Set(RULES.map((rule) => rule.id));
+  const customRules = new Map();
+  for (const finding of report.findings) {
+    if (builtinIds.has(finding.ruleId) || customRules.has(finding.ruleId)) continue;
+    const level = finding.severity === 'critical' || finding.severity === 'high' ? 'error' : finding.severity === 'medium' ? 'warning' : 'note';
+    customRules.set(finding.ruleId, {
+      id: finding.ruleId,
+      name: finding.ruleName || finding.ruleId,
+      shortDescription: { text: 'Custom rule metadata supplied by the report.' },
+      fullDescription: { text: 'This rule was supplied by a local SkillGuard rule pack or the public report API.' },
+      defaultConfiguration: { level },
+      properties: { tags: ['security', 'custom-rule'], precision: 'low' }
+    });
+  }
   const rules = RULES.map((rule) => ({
     id: rule.id,
     name: rule.name,
@@ -82,7 +140,7 @@ export function toSarif(report) {
     fullDescription: { text: rule.description },
     defaultConfiguration: { level: rule.severity === 'critical' || rule.severity === 'high' ? 'error' : rule.severity === 'medium' ? 'warning' : 'note' },
     properties: { tags: ['security', 'ai-agent-skills'], precision: 'medium' }
-  }));
+  })).concat([...customRules.values()]);
   return {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',
@@ -93,11 +151,15 @@ export function toSarif(report) {
         level: finding.severity === 'critical' || finding.severity === 'high' ? 'error' : finding.severity === 'medium' ? 'warning' : 'note',
         message: { text: finding.message },
         locations: [{ physicalLocation: {
-          artifactLocation: { uri: finding.file.replaceAll('\\', '/') },
+          artifactLocation: { uri: artifactUri(finding.file) },
           region: { startLine: Math.max(1, finding.line) }
         } }],
-        partialFingerprints: { primaryLocationLineHash: `${finding.ruleId}:${finding.file}:${finding.line}` },
-        properties: { confidence: finding.confidence ?? 'heuristic', evidence: finding.evidence ?? 'static-pattern' }
+        partialFingerprints: { primaryLocationLineHash: finding.ruleId + ':' + finding.file + ':' + finding.line },
+        properties: {
+          confidence: finding.confidence,
+          evidence: finding.evidence,
+          ...(finding.pack ? { pack: finding.pack } : {})
+        }
       })),
       properties: { score: report.summary.score, filesScanned: report.summary.filesScanned, scanComplete: report.summary.complete, skipped: report.summary.skipped }
     }]

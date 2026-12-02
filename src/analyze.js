@@ -2,6 +2,7 @@ import { analyzeFile as baseAnalyzeFile, createReport, getRule } from './scanner
 import { analyzeDataFlow } from './dataflow.js';
 import { applyRulePacks } from './packs.js';
 import { RULES } from './rules.js';
+import { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
 
 const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 
@@ -11,6 +12,7 @@ const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 export function analyzeFile(input, options = {}) {
   const findings = baseAnalyzeFile(input);
   const filePath = input.filePath ? String(input.filePath).split('\\').join('/') : '<input>';
+  const safeFilePath = sanitizeAndRedactText(filePath).slice(0, 2048);
   const text = String(input.content ?? '');
 
   for (const item of analyzeDataFlow({ filePath, content: text })) {
@@ -22,10 +24,10 @@ export function analyzeFile(input, options = {}) {
         severity: rule.severity,
         confidence: 'heuristic',
         evidence: 'intra-file-taint',
-        message: item.message,
-        file: filePath,
+        message: sanitizeAndRedactText(item.message).slice(0, 2048),
+        file: safeFilePath,
         line: item.line,
-        snippet: String(item.snippet ?? '').trim().slice(0, 180)
+        snippet: sanitizeAndRedactSnippet(item.snippet)
       });
     }
   }

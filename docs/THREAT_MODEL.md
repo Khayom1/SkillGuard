@@ -35,6 +35,12 @@ Assume a skill may be intentionally malicious, compromised in a supply-chain upd
 | Incomplete scan reporting | Oversized, unreadable, linked, or otherwise skipped items are reported; default exit status is non-zero |
 | Integrity locking | SHA-256 hashes + permission modes; verification reports changed, added, and missing files |
 
+## Report output handling
+
+Findings, skipped-item metadata, and provenance paths are normalized before they are rendered. Recognized credential patterns are redacted and terminal/bidirectional controls are made visible. Markdown output escapes untrusted inline content and uses dynamically sized code fences; SARIF emits metadata for custom rule IDs. Caller-supplied report objects pass through the same normalization when using the text, Markdown, or SARIF renderers.
+
+Redaction is heuristic and pattern-based. It cannot guarantee removal of arbitrary or previously unknown secret formats, so reports must still be reviewed before external sharing.
+
 ## Trust boundaries and limitations
 
 SkillGuard is a static analyzer. It is not a sandbox, antivirus engine, runtime monitor, or formal verifier.

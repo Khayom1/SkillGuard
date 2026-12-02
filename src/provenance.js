@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { VERSION } from './version.js';
+import { sanitizeAndRedactText } from './sanitize.js';
 
 async function readSmallFile(filePath, maxBytes = 4096) {
   let handle;
@@ -57,7 +58,7 @@ export async function readLocalGitRevision(startPath) {
       if (!insideDir(gitDir, refFile)) return null;
       const commitText = (await readSmallFile(refFile) ?? '').trim();
       const commit = /^[0-9a-f]{40}$/i.test(commitText) ? commitText.toLowerCase() : null;
-      return { commit, ref, source: 'local-git' };
+      return { commit, ref: sanitizeAndRedactText(ref).slice(0, 256), source: 'local-git' };
     }
     const parent = path.dirname(current);
     if (parent === current) return null;
@@ -81,7 +82,7 @@ export async function buildProvenance({ roots = [], files = [] } = {}) {
     if (contentHashes.length >= 2000) break;
     const text = String(file.content ?? '');
     contentHashes.push({
-      file: String(file.filePath ?? '').split(path.sep).join('/'),
+      file: sanitizeAndRedactText(String(file.filePath ?? '').split(path.sep).join('/')).slice(0, 2048),
       sha256: crypto.createHash('sha256').update(text).digest('hex'),
       bytes: Buffer.byteLength(text)
     });

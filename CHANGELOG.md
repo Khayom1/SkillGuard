@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Normalize and redact data-flow, custom-pack, caller-supplied finding, skipped-item, and provenance path fields before reporting; escape Markdown content and include custom rule metadata in SARIF.
 - Bound aggregate text bytes retained across filesystem and ZIP scan inputs (128 MiB default, 512 MiB hard maximum) to prevent many individually small files or archives from exhausting memory.
 - Confine MCP scan inputs to the server working directory and lock/verify paths to the selected skill root; cap MCP message sizes and serialize tool calls to prevent unbounded buffering and overlapping filesystem operations.
 - Write CLI reports, baselines, and MCP integrity locks without following final-component symlinks; atomically replace existing writable regular outputs, preserve their permission bits, and refuse read-only targets so hard-linked aliases are not modified in place.

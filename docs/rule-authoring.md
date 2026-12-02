@@ -26,6 +26,10 @@ Do not copy rule text from another project's proprietary or incompatible ruleset
 6. Document the rule in `docs/rules.md` and `README.md`.
 7. Describe the behavior change under `## [Unreleased]` in `CHANGELOG.md`.
 
+## Report handling
+
+Custom rule names, messages, pack names, paths, and source snippets are redacted and control-character sanitized before they enter findings. Markdown output escapes untrusted text, and SARIF includes metadata for custom rule IDs. Redaction recognizes known credential patterns only; do not treat it as a general-purpose data-loss-prevention system.
+
 ## Review bar
 
 Reject a rule that:

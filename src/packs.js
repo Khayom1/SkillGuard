@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { readRegularFile } from './safe-fs.js';
+import { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
 
 /**
  * Load a SkillGuard rule pack (JSON).
@@ -52,18 +53,21 @@ export function applyRulePacks(text, file, packs) {
   if (!packs?.length) return findings;
   const lines = String(text).split(/\r?\n/);
   for (const pack of packs) {
+    const safePackName = sanitizeAndRedactText(pack.name ?? 'custom pack').slice(0, 120);
+    const safeFile = sanitizeAndRedactText(file).slice(0, 2048);
     for (const rule of pack.rules) {
       lines.forEach((line, index) => {
+        rule.regex.lastIndex = 0;
         if (rule.regex.test(line)) {
           findings.push({
-            ruleId: rule.id,
-            ruleName: rule.name,
-            severity: rule.severity,
-            message: `${rule.message} (pack: ${pack.name})`,
-            file,
+            ruleId: sanitizeAndRedactText(rule.id).slice(0, 64),
+            ruleName: sanitizeAndRedactText(rule.name ?? rule.id).slice(0, 160),
+            severity: ['critical', 'high', 'medium', 'low'].includes(rule.severity) ? rule.severity : 'low',
+            message: (sanitizeAndRedactText(rule.message).slice(0, 1000) + ' (pack: ' + safePackName + ')').slice(0, 1200),
+            file: safeFile,
             line: index + 1,
-            snippet: line.trim().slice(0, 180),
-            pack: pack.name
+            snippet: sanitizeAndRedactSnippet(line),
+            pack: safePackName
           });
         }
       });
