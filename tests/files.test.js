@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { collectFiles, createCollectionBudget } from '../src/files.js';
-import { readRegularFile } from '../src/safe-fs.js';
+import { readRegularFile, writeRegularFile } from '../src/safe-fs.js';
 
 test('enforces maxFiles across multiple explicit file inputs', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-files-'));
@@ -264,4 +264,52 @@ test('shares file, directory, and entry budgets across collection calls', async 
   assert.equal(firstEntries.files.length, 2);
   assert.equal(secondEntries.files.length, 0);
   assert.ok(secondEntries.skipped.some((item) => item.reason.includes('Directory entry limit (2) reached')));
+});
+
+
+test('safe output writes create and atomically replace regular files', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-safe-write-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const output = path.join(root, 'report.json');
+
+  const created = await writeRegularFile(output, '{"status":"first"}\\n');
+  assert.equal(created.bytesWritten, Buffer.byteLength('{"status":"first"}\\n'));
+  assert.equal(await fs.readFile(output, 'utf8'), '{"status":"first"}\\n');
+
+  await writeRegularFile(output, '{"status":"second"}\\n');
+  assert.equal(await fs.readFile(output, 'utf8'), '{"status":"second"}\\n');
+});
+
+test('safe output writes reject symlinks and non-regular destinations', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-safe-write-links-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const target = path.join(root, 'target.txt');
+  const link = path.join(root, 'report.txt');
+  await fs.writeFile(target, 'must remain unchanged');
+  await fs.symlink(target, link);
+
+  await assert.rejects(() => writeRegularFile(link, 'overwrite'), /symbolic link/i);
+  assert.equal(await fs.readFile(target, 'utf8'), 'must remain unchanged');
+  await assert.rejects(() => writeRegularFile(root, 'overwrite'), /non-regular file/i);
+});
+
+test('safe output replacement does not mutate other hard links to the old file', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-safe-write-hardlink-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const output = path.join(root, 'report.txt');
+  const alias = path.join(root, 'alias.txt');
+  await fs.writeFile(output, 'original');
+  try {
+    await fs.link(output, alias);
+  } catch (error) {
+    if (['EPERM', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) {
+      t.skip('Hard links are unavailable on this filesystem.');
+      return;
+    }
+    throw error;
+  }
+
+  await writeRegularFile(output, 'replacement');
+  assert.equal(await fs.readFile(output, 'utf8'), 'replacement');
+  assert.equal(await fs.readFile(alias, 'utf8'), 'original');
 });

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 
 function isWithinDirectory(root, target) {
   const relative = path.relative(root, target);
@@ -105,5 +106,131 @@ export async function readRegularFile(filePath, options = {}) {
     return { oversized: false, stat: publicStat(after), bytes };
   } finally {
     await handle.close();
+  }
+}
+
+
+function sameFileIdentity(left, right) {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+
+/**
+ * Write output without following a final-component symlink.
+ *
+ * New files are created exclusively. Existing regular files are replaced
+ * atomically from a same-directory temporary file, so hard-linked aliases
+ * are not modified in place.
+ */
+export async function writeRegularFile(filePath, data, options = {}) {
+  const absolute = path.resolve(filePath);
+  const parent = await fs.realpath(path.dirname(absolute));
+  const parentBefore = await fs.stat(parent, { bigint: true });
+  if (!parentBefore.isDirectory()) throw new Error('Output parent is not a directory.');
+  const target = path.join(parent, path.basename(absolute));
+  const bytes = Buffer.isBuffer(data) || data instanceof Uint8Array
+    ? Buffer.from(data)
+    : typeof data === 'string'
+      ? Buffer.from(data, options.encoding ?? 'utf8')
+      : (() => { throw new TypeError('Output data must be a string or byte array.'); })();
+
+  let existing = null;
+  try {
+    existing = await fs.lstat(target, { bigint: true });
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (existing && (existing.isSymbolicLink() || !existing.isFile())) {
+    throw new Error(existing.isSymbolicLink()
+      ? 'Refusing to write a symbolic link.'
+      : 'Refusing to write a non-regular file.');
+  }
+
+  const requestedMode = options.mode ?? (existing ? Number(existing.mode & 0o777n) : 0o666);
+  if (!Number.isInteger(requestedMode) || requestedMode < 0 || requestedMode > 0o777) {
+    throw new Error('mode must be a permission value between 0 and 0777.');
+  }
+  const mode = requestedMode & ~process.umask();
+  const noFollow = Number.isInteger(constants.O_NOFOLLOW) ? constants.O_NOFOLLOW : 0;
+  let handle = null;
+  let tempPath = null;
+  let createdTarget = false;
+  let createdIdentity = null;
+
+  try {
+    if (!existing) {
+      const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow;
+      handle = await fs.open(target, flags, mode);
+      createdTarget = true;
+      createdIdentity = await handle.stat({ bigint: true });
+      if (!createdIdentity.isFile()) throw new Error('Created output is not a regular file.');
+      await handle.writeFile(bytes);
+      await handle.sync();
+      const after = await handle.stat({ bigint: true });
+      const pathAfter = await fs.lstat(target, { bigint: true });
+      const parentAfter = await fs.stat(parent, { bigint: true });
+      if (
+        !sameFileIdentity(createdIdentity, after) ||
+        !sameFileIdentity(createdIdentity, pathAfter) ||
+        pathAfter.isSymbolicLink() ||
+        !pathAfter.isFile() ||
+        !sameFileIdentity(parentBefore, parentAfter)
+      ) {
+        throw new Error('Output file changed while being written; retry the operation.');
+      }
+      await handle.close();
+      handle = null;
+      return { bytesWritten: bytes.length };
+    }
+
+    tempPath = path.join(parent, `.skillguard-${process.pid}-${randomBytes(8).toString('hex')}.tmp`);
+    const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow;
+    handle = await fs.open(tempPath, flags, 0o600);
+    await handle.writeFile(bytes);
+    await handle.chmod(mode);
+    await handle.sync();
+    const tempStat = await handle.stat({ bigint: true });
+    if (!tempStat.isFile()) throw new Error('Temporary output is not a regular file.');
+    await handle.close();
+    handle = null;
+
+    const parentAfter = await fs.stat(parent, { bigint: true });
+    if (!sameFileIdentity(parentBefore, parentAfter)) {
+      throw new Error('Output directory changed while being written; retry the operation.');
+    }
+    let current = null;
+    try {
+      current = await fs.lstat(target, { bigint: true });
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (!current || current.isSymbolicLink() || !current.isFile() || !sameFileIdentity(existing, current)) {
+      throw new Error('Output file changed while being written; refusing to replace it.');
+    }
+    await fs.rename(tempPath, target);
+    tempPath = null;
+    const final = await fs.lstat(target, { bigint: true });
+    if (final.isSymbolicLink() || !final.isFile() || !sameFileIdentity(tempStat, final)) {
+      throw new Error('Output file changed after being written; retry the operation.');
+    }
+    return { bytesWritten: bytes.length };
+  } catch (error) {
+    if (handle) {
+      await handle.close().catch(() => {});
+      handle = null;
+    }
+    if (createdTarget && createdIdentity) {
+      try {
+        const current = await fs.lstat(target, { bigint: true });
+        if (current.isFile() && !current.isSymbolicLink() && sameFileIdentity(createdIdentity, current)) {
+          await fs.unlink(target);
+        }
+      } catch (cleanupError) {
+        if (cleanupError.code !== 'ENOENT') { /* preserve the original error */ }
+      }
+    }
+    throw error;
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+    if (tempPath) await fs.unlink(tempPath).catch(() => {});
   }
 }

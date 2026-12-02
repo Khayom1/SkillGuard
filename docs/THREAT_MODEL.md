@@ -31,6 +31,7 @@ Assume a skill may be intentionally malicious, compromised in a supply-chain upd
 | Resource bounds | File count, file size, directory count, and traversal depth are limited |
 | Symlink handling | Symbolic links are not followed during directory discovery |
 | Safe reads | Regular files are opened through file descriptors; device/inode and metadata checks are applied where supported |
+| Safe output writes | Reports, baselines, and integrity locks reject final-component symlinks and atomically replace existing regular files |
 | Incomplete scan reporting | Oversized, unreadable, linked, or otherwise skipped items are reported; default exit status is non-zero |
 | Integrity locking | SHA-256 hashes + permission modes; verification reports changed, added, and missing files |
 

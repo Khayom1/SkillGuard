@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { readRegularFile } from './safe-fs.js';
+import { readRegularFile, writeRegularFile } from './safe-fs.js';
 
 function findingKey(finding) {
   return [finding.ruleId, finding.file, String(finding.line), finding.message].join('|');
@@ -49,7 +49,7 @@ export async function loadBaseline(filePath) {
 export async function writeBaseline(filePath, document) {
   const absolute = path.resolve(filePath);
   await fs.mkdir(path.dirname(absolute), { recursive: true });
-  await fs.writeFile(absolute, `${JSON.stringify(document, null, 2)}\n`, 'utf8');
+  await writeRegularFile(absolute, `${JSON.stringify(document, null, 2)}\n`, { encoding: 'utf8' });
   return absolute;
 }
 

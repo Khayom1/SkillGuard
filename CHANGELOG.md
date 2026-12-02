@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Write CLI reports, baselines, and MCP integrity locks without following final-component symlinks; atomically replace existing regular outputs so hard-linked aliases are not modified in place.
 - Stream filesystem directory enumeration through bounded directory handles; share file, unique-directory, and entry budgets across multi-path scans and integrity lock operations, apply the file budget to ZIP text members, discard partial directory listings on exhaustion, and preserve fail-closed incomplete-scan reporting.
 - Bound actual ZIP decompression output per member and across the archive, including bytes emitted by failed or oversized members, even when ZIP metadata understates uncompressed sizes; read archives through checked regular-file descriptors.
 - Reject ambiguous ZIP end-of-central-directory signatures and inconsistent central-directory bounds so archive comments or malformed metadata cannot make a non-empty archive appear empty.

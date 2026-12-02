@@ -8,7 +8,7 @@ import { collectFiles, createCollectionBudget, MAX_DIRECTORY_ENTRIES, MAX_DIRECT
 import { formatText, toMarkdown, toSarif } from './reporters.js';
 import { SEVERITY_ORDER } from './rules.js';
 import { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
-import { readRegularFile } from './safe-fs.js';
+import { readRegularFile, writeRegularFile } from './safe-fs.js';
 import { readZipTextMembers } from './zip.js';
 import { applyBaseline, createBaselineDocument, loadBaseline, writeBaseline } from './baseline.js';
 import { loadRulePack } from './packs.js';
@@ -128,7 +128,7 @@ function parseArgs(argv) {
 }
 
 async function writeOutput(outputPath, rendered) {
-  if (outputPath) await fs.writeFile(path.resolve(outputPath), `${rendered}\n`, 'utf8');
+  if (outputPath) await writeRegularFile(path.resolve(outputPath), `${rendered}\n`, { encoding: 'utf8' });
   else process.stdout.write(`${rendered}\n`);
 }
 

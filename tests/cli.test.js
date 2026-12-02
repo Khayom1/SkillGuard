@@ -152,3 +152,58 @@ test('CLI shares file, directory, and entry budgets across positional scan paths
   assert.equal(entriesReport.summary.filesScanned, 2);
   assert.equal(entriesReport.summary.complete, false);
 });
+
+
+test('CLI refuses symlink report outputs without modifying their targets', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-cli-output-link-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const target = path.join(temp, 'target.json');
+  const output = path.join(temp, 'report.json');
+  await fs.writeFile(target, 'keep this file');
+  await fs.symlink(target, output);
+
+  const result = run(['examples/safe-skill', '--format', 'json', '--fail-on', 'none', '--output', output]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /symbolic link/i);
+  assert.equal(await fs.readFile(target, 'utf8'), 'keep this file');
+});
+
+test('MCP integrity lock refuses symlink outputs without modifying their targets', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-mcp-output-link-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const skill = path.join(temp, 'skill');
+  await fs.mkdir(skill);
+  await fs.writeFile(path.join(skill, 'SKILL.md'), '---\nname: demo-skill\ndescription: Demo skill.\n---\n');
+  const target = path.join(temp, 'target.json');
+  const output = path.join(temp, 'lock.json');
+  await fs.writeFile(target, 'keep this file');
+  await fs.symlink(target, output);
+
+  const request = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: {
+      name: 'skillguard_lock',
+      arguments: { path: skill, output }
+    }
+  });
+  const frame = `Content-Length: ${Buffer.byteLength(request, 'utf8')}\r\n\r\n${request}`;
+  const result = spawnSync(process.execPath, [cli, 'mcp'], {
+    cwd: root,
+    input: frame,
+    encoding: 'utf8',
+    timeout: 10000
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const separator = result.stdout.indexOf('\r\n\r\n');
+  assert.notEqual(separator, -1, result.stdout);
+  const header = result.stdout.slice(0, separator);
+  const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
+  assert.ok(Number.isSafeInteger(length) && length >= 0);
+  const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
+  assert.equal(response.id, 1);
+  assert.match(response.error?.message ?? '', /symbolic link/i);
+  assert.equal(await fs.readFile(target, 'utf8'), 'keep this file');
+});

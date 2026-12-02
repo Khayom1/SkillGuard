@@ -4,13 +4,14 @@
  * Tools: skillguard_scan, skillguard_verify, skillguard_lock
  * No network, no execution of scanned content.
  */
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 import { VERSION } from './version.js';
 import { analyzeFile, createReport } from './analyze.js';
 import { collectFiles } from './files.js';
 import { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
-import { readRegularFile } from './safe-fs.js';
+import { readRegularFile, writeRegularFile } from './safe-fs.js';
 
 function send(message) {
   const body = JSON.stringify(message);
@@ -76,7 +77,8 @@ async function callTool(name, args = {}) {
     const root = path.resolve(args.path ?? '.');
     const output = path.resolve(args.output ?? path.join(root, '.skillguard.lock.json'));
     const lock = await createIntegrityLock(root, { exclude: [output] });
-    await import('node:fs/promises').then((fs) => fs.writeFile(output, `${JSON.stringify(lock, null, 2)}\n`, 'utf8'));
+    await fs.mkdir(path.dirname(output), { recursive: true });
+    await writeRegularFile(output, `${JSON.stringify(lock, null, 2)}\n`, { encoding: 'utf8' });
     return { content: [{ type: 'text', text: JSON.stringify({ output, files: lock.files.length }, null, 2) }] };
   }
   if (name === 'skillguard_verify') {
