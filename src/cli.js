@@ -300,7 +300,9 @@ async function runLock(options) {
   });
   if (!lock.files.length) throw new Error('No files found to include in the integrity lock.');
   await fs.mkdir(path.dirname(output), { recursive: true });
-  await writeOutput(output, JSON.stringify(lock, null, 2));
+  await writeOutput(output, JSON.stringify(lock, null, 2), {
+    inputPaths: lock.files.map((entry) => path.resolve(root, entry.path))
+  });
   process.stdout.write(`SkillGuard: integrity lock created for ${lock.files.length} file(s): ${output}\n`);
   return lock.files.length ? 0 : 2;
 }

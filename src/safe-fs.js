@@ -114,11 +114,6 @@ function sameFileIdentity(left, right) {
   return left.dev === right.dev && left.ino === right.ino;
 }
 
-function isWithinDirectory(root, target) {
-  const relative = path.relative(root, target);
-  return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
-}
-
 async function canonicalizePathCandidate(filePath) {
   const absolute = path.resolve(filePath);
   try {
