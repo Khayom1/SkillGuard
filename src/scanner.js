@@ -372,11 +372,16 @@ function normalizeProvenance(value) {
       }))
     : [];
   const notes = Array.isArray(value.notes) ? value.notes.slice(0, 20).map((note) => safeReportString(note, 512)) : [];
+  const suppliedOmitted = Number.isSafeInteger(value.contentHashesOmitted) && value.contentHashesOmitted >= 0 ? value.contentHashesOmitted : 0;
+  const derivedOmitted = Array.isArray(value.contentHashes) ? Math.max(0, value.contentHashes.length - 2000) : 0;
+  const contentHashesOmitted = Math.max(suppliedOmitted, derivedOmitted);
   return {
     scannedAt: safeReportString(value.scannedAt, 64),
     scannerVersion: safeReportString(value.scannerVersion, 64),
     git,
     contentHashes,
+    contentHashesTruncated: value.contentHashesTruncated === true || contentHashesOmitted > 0,
+    contentHashesOmitted,
     notes
   };
 }

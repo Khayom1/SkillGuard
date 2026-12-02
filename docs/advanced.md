@@ -91,6 +91,8 @@ Rule packs are limited to 2 MiB per JSON file, 50 rules per pack, 10 loaded pack
 
 ## Report provenance and Markdown
 
+Content-hash provenance is capped at 2,000 files. JSON, text, Markdown, and SARIF outputs expose whether the list was truncated and how many file hashes were omitted; this is distinct from the scan's own skipped-file count.
+
 JSON and Markdown reports include `provenance`:
 
 - scanner version and scan time

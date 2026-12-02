@@ -68,6 +68,7 @@ export function formatText(report, options = {}) {
   if (report.provenance?.git?.commit) {
     lines.push(paint(`Local git ${report.provenance.git.commit.slice(0, 12)} · scanner ${report.provenance.scannerVersion}`, 'gray', color));
   }
+  if (report.provenance?.contentHashesTruncated) lines.push(paint('Provenance hashes omitted: ' + report.provenance.contentHashesOmitted + ' (2,000-file cap).', 'yellow', color));
   lines.push('');
   lines.push(paint('Note: SkillGuard is rule-based static analysis, not proof that a skill is safe or malicious.', 'gray', color));
   return lines.join('\n');
@@ -90,6 +91,7 @@ export function toMarkdown(report) {
     if (report.provenance.git?.commit) {
       lines.push('- Local git: ' + markdownCode(report.provenance.git.commit) + (report.provenance.git.ref ? ' (' + markdownInline(report.provenance.git.ref) + ')' : ''));
     }
+    if (report.provenance.contentHashesTruncated) lines.push('- Provenance hashes omitted: ' + report.provenance.contentHashesOmitted + ' (2,000-file cap).');
   }
   lines.push('');
   if (!report.findings.length) lines.push('No findings matched SkillGuard rules.');
@@ -161,7 +163,7 @@ export function toSarif(report) {
           ...(finding.pack ? { pack: finding.pack } : {})
         }
       })),
-      properties: { score: report.summary.score, filesScanned: report.summary.filesScanned, scanComplete: report.summary.complete, skipped: report.summary.skipped }
+      properties: { score: report.summary.score, filesScanned: report.summary.filesScanned, scanComplete: report.summary.complete, skipped: report.summary.skipped, provenanceContentHashesTruncated: report.provenance?.contentHashesTruncated ?? false, provenanceContentHashesOmitted: report.provenance?.contentHashesOmitted ?? 0 }
     }]
   };
 }

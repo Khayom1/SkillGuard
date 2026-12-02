@@ -144,3 +144,7 @@ Make concurrent work visible. Each contributor must identify itself honestly and
 
 
 - **CI diagnostic (2026-12-02T05:20:00Z):** Exact-head run 241 (`923215313f0c289e694a86056529d3539b7392d2`) failed all 9 jobs at `tests/quality.test.js` with `SyntaxError: Unexpected token ','`. The previous test-fixture repair left a duplicate fragment from the malformed backreference line. Rebuilt `tests/quality.test.js` from the pristine pre-change file and appended the complete regression suite using `String.fromCharCode` for backreference/control characters; this removes the malformed fragment and duplicate tests. The scanner/pack source has not yet been fully validated because the test file failed to parse before the suite ran.
+
+
+- **Work package B CI result (2026-12-02T05:23:00Z):** Exact-head run 242 (`0400505ee8669321c7b29c2d8c1ab2e05fc8321b`) completed successfully across all 9 Node.js/OS matrix jobs. The rebuilt quality suite parsed and passed, including custom-pack size/ID/flag/regex-complexity and bypass tests. Work package B is complete at that SHA.
+- **Work package C in progress:** Expose the existing 2,000-file provenance hash cap and omitted count through JSON, text, Markdown, and SARIF, with a 2,001-file regression test. The cap remains unchanged; only truncation disclosure is added.

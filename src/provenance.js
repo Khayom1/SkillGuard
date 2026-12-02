@@ -77,9 +77,10 @@ export async function buildProvenance({ roots = [], files = [] } = {}) {
     gitRoot = process.cwd();
   }
   const git = await readLocalGitRevision(gitRoot);
+  if (!Array.isArray(files)) throw new TypeError('files must be an array.');
+  const sourceFiles = files;
   const contentHashes = [];
-  for (const file of files) {
-    if (contentHashes.length >= 2000) break;
+  for (const file of sourceFiles.slice(0, 2000)) {
     const text = String(file.content ?? '');
     contentHashes.push({
       file: sanitizeAndRedactText(String(file.filePath ?? '').split(path.sep).join('/')).slice(0, 2048),
@@ -92,6 +93,8 @@ export async function buildProvenance({ roots = [], files = [] } = {}) {
     scannerVersion: VERSION,
     git,
     contentHashes,
+    contentHashesTruncated: sourceFiles.length > contentHashes.length,
+    contentHashesOmitted: Math.max(0, sourceFiles.length - contentHashes.length),
     notes: [
       'Hashes cover inspected text exactly as scanned. They are not a signed attestation of original on-disk bytes.',
       'The Git revision is read from a local .git directory only. No remote is contacted.',

@@ -39,6 +39,8 @@ Assume a skill may be intentionally malicious, compromised in a supply-chain upd
 
 Findings, skipped-item metadata, and provenance paths are normalized before they are rendered. Recognized credential patterns are redacted and terminal/bidirectional controls are made visible. Markdown output escapes untrusted inline content and uses dynamically sized code fences; SARIF emits metadata for custom rule IDs. Caller-supplied report objects pass through the same normalization when using the text, Markdown, or SARIF renderers.
 
+Content-hash provenance is capped at 2,000 files and explicitly reports truncation and the omitted count; it is not a complete file inventory when that cap is reached.
+
 Redaction is heuristic and pattern-based. It cannot guarantee removal of arbitrary or previously unknown secret formats, so reports must still be reviewed before external sharing.
 
 ## Trust boundaries and limitations

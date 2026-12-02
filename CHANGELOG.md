@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Report the 2,000-file provenance hash cap and exact omitted-file count in JSON, text, Markdown, and SARIF outputs.
 - Bound custom rule packs by file size, rule count, pattern length and aggregate size; reject duplicate/reserved IDs, stateful regex flags, lookarounds, backreferences, and common catastrophic-backtracking patterns, including nested quantified groups, quantified alternations, and multiple unbounded quantifiers.
 - Normalize and redact data-flow, custom-pack, caller-supplied finding, skipped-item, and provenance path fields before reporting; escape Markdown content and include custom rule metadata in SARIF.
 - Bound aggregate text bytes retained across filesystem and ZIP scan inputs (128 MiB default, 512 MiB hard maximum) to prevent many individually small files or archives from exhausting memory.
