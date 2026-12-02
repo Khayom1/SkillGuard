@@ -45,7 +45,10 @@ export async function createIntegrityLock(rootPath, options = {}) {
       : files;
     await assertOutputDoesNotAliasInputs(outputPath, protectedFiles);
   }
-  const excluded = new Set((options.exclude ?? []).map((item) => path.resolve(item)));
+  const excluded = new Set([
+    ...(options.exclude ?? []),
+    ...(options.outputPath ? [options.outputPath] : [])
+  ].map((item) => path.resolve(item)));
   const entries = [];
   const maxTotalBytes = options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES;
   const maxFileBytes = options.maxFileBytes ?? 100 * 1024 * 1024;

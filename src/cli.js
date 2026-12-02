@@ -222,11 +222,11 @@ async function runScan(options, { writeBaselineFromFindings = false } = {}) {
   const packs = await loadPacks(options.packs);
   const { files, skipped, roots } = await collectScanInputs(options.paths, options);
   const inputPaths = [
-    ...roots,
     ...files.map((file) => file.filePath),
     ...skipped.map((item) => item.file),
     ...options.packs,
-    ...(options.baseline ? [options.baseline] : [])
+    ...(options.baseline ? [options.baseline] : []),
+    ...roots
   ];
   let findings = files.flatMap((file) => analyzeFile({
     filePath: path.relative(process.cwd(), file.filePath),
@@ -340,10 +340,10 @@ async function runVerify(options) {
     ...result.missing.map((item) => `  MISSING ${item}`)
   ].join('\n');
   const inputPaths = [
-    root,
     lockPath,
     ...lock.files.map((entry) => path.resolve(root, entry.path)),
-    ...result.added.map((file) => path.resolve(root, file))
+    ...result.added.map((file) => path.resolve(root, file)),
+    root
   ];
   await writeOutput(options.output, rendered, { inputPaths, rejectWithinDirectories: true });
   return result.valid ? 0 : 1;

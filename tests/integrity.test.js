@@ -141,8 +141,8 @@ test('integrity lock output cannot replace a scanned file but can refresh its re
   assert.equal(await fs.readFile(manifest, 'utf8'), original);
 
   const lockPath = path.join(root, '.skillguard.lock.json');
-  const first = await createIntegrityLock(root, { outputPath: lockPath, exclude: [lockPath] });
+  const first = await createIntegrityLock(root, { outputPath: lockPath });
   await fs.writeFile(lockPath, JSON.stringify(first));
-  const refreshed = await createIntegrityLock(root, { outputPath: lockPath, exclude: [lockPath] });
+  const refreshed = await createIntegrityLock(root, { outputPath: lockPath });
   assert.equal(refreshed.files.length, first.files.length);
 });
