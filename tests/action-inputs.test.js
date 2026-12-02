@@ -28,7 +28,8 @@ test('validates workspace-relative scan and SARIF paths', async (t) => {
     SKILLGUARD_UPLOAD_SARIF: 'true',
     SKILLGUARD_SARIF: 'reports/scan.sarif'
   });
-  assert.equal(result.input.canonical, await fs.realpath(skill));
+  assert.equal(result.input.path, path.join(result.root, 'skills', 'demo'));
+  assert.equal(result.input.canonical, path.join(result.root, 'skills', 'demo'));
   assert.equal(result.output.path, path.join(result.root, 'reports', 'scan.sarif'));
   assert.equal(result.uploadSarif, true);
   assert.equal(result.failOn, 'high');
