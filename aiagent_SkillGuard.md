@@ -148,3 +148,6 @@ Make concurrent work visible. Each contributor must identify itself honestly and
 
 - **Work package B CI result (2026-12-02T05:23:00Z):** Exact-head run 242 (`0400505ee8669321c7b29c2d8c1ab2e05fc8321b`) completed successfully across all 9 Node.js/OS matrix jobs. The rebuilt quality suite parsed and passed, including custom-pack size/ID/flag/regex-complexity and bypass tests. Work package B is complete at that SHA.
 - **Work package C in progress:** Expose the existing 2,000-file provenance hash cap and omitted count through JSON, text, Markdown, and SARIF, with a 2,001-file regression test. The cap remains unchanged; only truncation disclosure is added.
+
+
+- **CI diagnostic (2026-12-02T05:24:00Z):** Exact-head run 243 (`76f690997b6b1869b63926337246dc1c91ad268f`) failed all 9 jobs with `SyntaxError: Identifier 'createReport' has already been declared` in `tests/provenance.test.js`. The truncation test and its imports were appended twice while preparing the blob. Rebuilt that test file from the preceding clean version (`c39d341...`) and confirmed it contains one import of each renderer/report helper and exactly four provenance tests. The production provenance/report changes were not fully validated because this duplicate-import syntax error stopped the suite.

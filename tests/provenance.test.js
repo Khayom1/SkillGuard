@@ -6,8 +6,6 @@ import path from 'node:path';
 import { buildProvenance, readLocalGitRevision } from '../src/provenance.js';
 import { createReport } from '../src/scanner.js';
 import { formatText, toMarkdown, toSarif } from '../src/reporters.js';
-import { createReport } from '../src/scanner.js';
-import { formatText, toMarkdown, toSarif } from '../src/reporters.js';
 
 test('reads a local git HEAD without invoking git', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-git-'));
@@ -47,26 +45,6 @@ test('redacts recognized credentials from provenance paths', async () => {
   });
   assert.equal(provenance.contentHashes[0].file.includes(token), false);
   assert.match(provenance.contentHashes[0].file, /\[REDACTED\]/u);
-});
-
-
-test('discloses provenance hash truncation instead of silently omitting files', async () => {
-  const files = Array.from({ length: 2001 }, (_, index) => ({
-    filePath: 'skills/file-' + index + '.md',
-    content: 'small inspected text'
-  }));
-  const provenance = await buildProvenance({ roots: [], files });
-  assert.equal(provenance.contentHashes.length, 2000);
-  assert.equal(provenance.contentHashesTruncated, true);
-  assert.equal(provenance.contentHashesOmitted, 1);
-
-  const report = createReport({ findings: [], filesScanned: files.length });
-  report.provenance = provenance;
-  assert.match(formatText(report), /Provenance hashes omitted: 1/i);
-  assert.match(toMarkdown(report), /Provenance hashes omitted: 1/i);
-  const sarif = toSarif(report);
-  assert.equal(sarif.runs[0].properties.provenanceContentHashesTruncated, true);
-  assert.equal(sarif.runs[0].properties.provenanceContentHashesOmitted, 1);
 });
 
 
