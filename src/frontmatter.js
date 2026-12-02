@@ -3,12 +3,49 @@
  * to be a complete YAML parser.
  */
 
-function unquote(value) {
-  const text = value.trim();
-  if (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))) {
-    return text.slice(1, -1).replace(/\\([\\"'])/g, '$1');
+function stripYamlComment(value) {
+  const text = value.trimEnd();
+  const first = text.trimStart()[0];
+  if (first === '#') return '';
+  if (first !== '"' && first !== "'") {
+    return text.replace(/\s+#.*$/u, '').trimEnd();
   }
-  return text.replace(/\s+#.*$/, '').trim();
+
+  const start = text.indexOf(first);
+  let escaped = false;
+  for (let index = start + 1; index < text.length; index += 1) {
+    const character = text[index];
+    if (first === '"') {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (character === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (character === '"') {
+        return /^\s+#/u.test(text.slice(index + 1)) ? text.slice(0, index + 1).trimEnd() : text;
+      }
+    } else {
+      if (character === "'" && text[index + 1] === "'") {
+        index += 1;
+        continue;
+      }
+      if (character === "'") {
+        return /^\s+#/u.test(text.slice(index + 1)) ? text.slice(0, index + 1).trimEnd() : text;
+      }
+    }
+  }
+  return text;
+}
+
+function unquote(value) {
+  const text = stripYamlComment(value).trim();
+  if (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))) {
+    return text.slice(1, -1).replace(/\\([\\"'])/g, '$1').replace(/''/g, "'");
+  }
+  return text;
 }
 
 function parseBlockScalarHeader(value) {
