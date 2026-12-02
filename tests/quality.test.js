@@ -238,7 +238,7 @@ test('rejects stateful, unsupported, and duplicate regex flags', async (t) => {
 });
 
 test('rejects regex constructs with known catastrophic backtracking shapes', async (t) => {
-  for (const pattern of ['(a+)+
+  for (const pattern of ['(a+)+$', '(?:a|aa)+$', '(a)\\1', '(?=a)a', 'a*a*a*b']) {
     const filePath = await writeRulePack(t, {
       schemaVersion: 1,
       rules: [packRule('PACK.UNSAFE', pattern)]
