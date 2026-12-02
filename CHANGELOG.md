@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Make Unicode line/paragraph separators, Arabic Letter Mark, soft hyphen, and deprecated bidi format controls visible in findings and report output.
 - Restrict local Git provenance reads to in-root gitdir targets and no-follow metadata files so untrusted .git pointers cannot read outside paths.
 - Refuse to create a baseline from an empty or incomplete scan, and use an unambiguous tuple key so delimiter-containing paths or messages cannot suppress unrelated findings.
+- Enforce a shared 8 MiB baseline size limit, a 20,000-entry ceiling, and bounded UTF-8 field lengths across baseline creation, writing, loading, and direct application; validate before serialization and preserve existing output on rejection.
 - Report the 2,000-file provenance hash cap and exact omitted-file count in JSON, text, Markdown, and SARIF outputs.
 - Bound custom rule packs by file size, rule count, pattern length and aggregate size; reject duplicate/reserved IDs, stateful regex flags, lookarounds, backreferences, and common catastrophic-backtracking patterns, including nested quantified groups, quantified alternations, and multiple unbounded quantifiers.
 - Normalize and redact data-flow, custom-pack, caller-supplied finding, skipped-item, and provenance path fields before reporting; escape Markdown content and include custom rule metadata in SARIF.

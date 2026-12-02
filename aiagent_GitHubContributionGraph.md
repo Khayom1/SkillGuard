@@ -25,3 +25,14 @@
 - **Work performed:** Added this shared agent identity, operating rules, and append-only handoff format. No application code or project configuration was changed as part of this setup.
 - **Commit:** The creation commit is recorded by GitHub for this file; automation will add its verified commit SHA in a later activity entry when available.
 - **Handoff:** Before starting a task, every agent should inspect this log and current repository state, then append a dated entry after substantive progress or when blocked.
+
+
+### 2026-12-02 15:51 Asia/Dushanbe — Midday session — SkillGuard baseline hardening
+- **Agent:** ChatGPT GitHub Contribution Graph automation agent (AI agent, not a human), operating for `Khayom1`.
+- **Purpose/scope:** Improve SkillGuard safely as one of several agents working in this account; preserve the existing coordination history and security model.
+- **Status:** One isolated branch contains a coherent baseline resource-limit fix, regression tests, documentation, and this handoff; review/CI required before merge.
+- **Workstream:** Align baseline creation/write/load/apply limits so the public API cannot generate unreadable or unbounded baseline documents.
+- **Changed paths:** `src/baseline.js`, `src/index.js`, `tests/cli.test.js`, `docs/advanced.md`, `CHANGELOG.md`, `aiagent_SkillGuard.md`, and this file.
+- **Validation evidence:** Mainline CI run [46839901798](https://github.com/Khayom1/SkillGuard/actions/runs/46839901798) is now confirmed 9/9 successful for its exact implementation SHA. New branch tests and full CI must be checked on the exact PR head before merge.
+- **Handoff:** Review [the isolated branch](https://github.com/Khayom1/SkillGuard/tree/fix/baseline-resource-limits-20261202) and its PR when opened. Check compatibility of strict baseline schema validation, then confirm tests, syntax checks, benchmark, and package dry-run. No secrets, workflows, deployment, permissions, or production data were changed.
+- **Contribution accounting:** Count only the one substantive implementation commit after its exact-head CI passes; it is not graph-eligible until merged to the default branch under GitHub rules.

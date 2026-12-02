@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import { createBaselineDocument, applyBaseline } from '../src/baseline.js';
+import { createBaselineDocument, applyBaseline, loadBaseline, writeBaseline, MAX_BASELINE_BYTES, MAX_BASELINE_ENTRIES, MAX_BASELINE_FIELD_BYTES } from '../src/baseline.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(root, 'src', 'cli.js');
@@ -450,6 +450,90 @@ test('baseline creation includes findings even when an older baseline is supplie
   assert.equal(result.status, 0, result.stderr);
   const created = JSON.parse(await fs.readFile(output, 'utf8'));
   assert.equal(created.accepted.length, findings.length);
+});
+
+test('baseline API enforces finding count and bounded UTF-8 fields', () => {
+  const finding = { ruleId: 'SG001', file: 'skill/SKILL.md', line: 1, message: 'Reviewed finding', severity: 'low' };
+  assert.throws(
+    () => createBaselineDocument({ findings: Array.from({ length: MAX_BASELINE_ENTRIES + 1 }, () => finding) }),
+    new RegExp('more than ' + MAX_BASELINE_ENTRIES)
+  );
+  assert.throws(
+    () => createBaselineDocument({ findings: [{ ...finding, message: 'x'.repeat(MAX_BASELINE_FIELD_BYTES + 1) }] }),
+    /message exceeds/
+  );
+  assert.throws(
+    () => createBaselineDocument({ findings: [finding], reason: 'x'.repeat(1025) }),
+    /reason exceeds/
+  );
+});
+
+test('baseline writer rejects oversized documents without replacing existing output', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-baseline-size-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const output = path.join(temp, 'baseline.json');
+  await fs.writeFile(output, 'preserve-existing-baseline');
+  const entry = {
+    id: '0123456789abcdef',
+    ruleId: 'SG001',
+    file: 'skill/SKILL.md',
+    line: 1,
+    message: 'x'.repeat(MAX_BASELINE_FIELD_BYTES),
+    severity: 'low',
+    acceptedAt: '2026-12-02T00:00:00.000Z',
+    reason: '',
+    author: ''
+  };
+  const document = {
+    schemaVersion: 1,
+    tool: 'SkillGuard',
+    version: '1',
+    createdAt: '2026-12-02T00:00:00.000Z',
+    accepted: Array.from({ length: MAX_BASELINE_ENTRIES }, () => entry)
+  };
+
+  await assert.rejects(writeBaseline(output, document), /size limit/);
+  assert.equal(await fs.readFile(output, 'utf8'), 'preserve-existing-baseline');
+});
+
+test('baseline loader and direct apply reject oversized entry counts and fields', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-baseline-load-limit-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const filePath = path.join(temp, 'baseline.json');
+  const accepted = Array.from({ length: MAX_BASELINE_ENTRIES + 1 }, (_, index) => ({
+    id: String(index),
+    ruleId: 'SG001',
+    file: 'skill/SKILL.md',
+    line: index + 1,
+    message: 'Reviewed finding',
+    severity: 'low',
+    acceptedAt: '2026-12-02T00:00:00.000Z',
+    reason: '',
+    author: ''
+  }));
+  const oversized = {
+    schemaVersion: 1,
+    tool: 'SkillGuard',
+    version: '1',
+    createdAt: '2026-12-02T00:00:00.000Z',
+    accepted
+  };
+  const raw = JSON.stringify(oversized);
+  assert.ok(Buffer.byteLength(raw, 'utf8') < MAX_BASELINE_BYTES);
+  await fs.writeFile(filePath, raw);
+  await assert.rejects(loadBaseline(filePath), new RegExp('more than ' + MAX_BASELINE_ENTRIES));
+  assert.throws(() => applyBaseline([], oversized), new RegExp('more than ' + MAX_BASELINE_ENTRIES));
+
+  oversized.accepted = [{
+    id: '0123456789abcdef',
+    ruleId: 'SG001',
+    file: 'skill/SKILL.md',
+    line: 1,
+    message: 'x'.repeat(MAX_BASELINE_FIELD_BYTES + 1),
+    severity: 'low'
+  }];
+  await fs.writeFile(filePath, JSON.stringify(oversized));
+  await assert.rejects(loadBaseline(filePath), /message exceeds/);
 });
 
 test('CLI refuses to overwrite a scanned file with its report', async (t) => {
