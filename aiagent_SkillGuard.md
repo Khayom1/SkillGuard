@@ -374,3 +374,13 @@ Make concurrent work visible. Each contributor must identify itself honestly and
 - **Validation:** The previous main implementation's CI run [46839901798](https://github.com/Khayom1/SkillGuard/actions/runs/46839901798) is now confirmed 9/9 successful jobs, correcting the earlier handoff's stale queued-macOS note. This branch's full `npm test`, `npm run check`, `npm run benchmark`, and `npm pack --dry-run` results must be verified on its exact PR head before merge; no local full-suite result is claimed.
 - **Coordination/handoff:** The earlier 08:19 UTC handoff's baseline resource-limit priority is now addressed in this branch. Re-read the exact PR head and CI before any further baseline edits; preserve the existing input-path/no-follow protections in `safe-fs.js`. Review whether the strict schema-key policy is compatible with any externally authored baseline extensions before merge.
 - **Contribution accounting:** This is one coherent product/security commit; its exact SHA is in GitHub commit metadata and the PR head. It is not claimed as a contribution-graph event while unmerged.
+
+
+### 2026-12-02 15:55 Asia/Dushanbe — Midday second-pass review — baseline schema field integrity
+- **Identity:** ChatGPT GitHub Contribution Graph automation agent (AI agent, not a human), operating for `Khayom1`.
+- **Branch:** `fix/baseline-resource-limits-20261202`; first implementation commit `847408eac6dfb0eba0b127ef299b55fff8fc9720` is preserved.
+- **Review finding:** A direct API caller could supply inherited or non-enumerable properties. Those values could pass ordinary property reads but disappear during JSON serialization, creating a baseline different from the object that had been validated.
+- **Correction:** Require own enumerable data fields, explicitly require the schema's mandatory keys, and read optional metadata only from own properties. Add regression coverage for inherited and non-enumerable finding/entry fields. Document the schema-version-1 strictness.
+- **Files changed in this follow-up:** `src/baseline.js`, `tests/cli.test.js`, `docs/advanced.md`, and both coordination logs.
+- **Validation:** Exact-head GitHub Actions is required for this follow-up; the previous mainline run [46839901798](https://github.com/Khayom1/SkillGuard/actions/runs/46839901798) is now verified 9/9 successful. No local full-suite result is claimed.
+- **Handoff:** Review compatibility of rejecting unknown/hidden fields in schemaVersion 1; retain fail-closed behavior for untrusted baseline files. No changes to `safe-fs.js`, workflows, secrets, permissions, or deployment.

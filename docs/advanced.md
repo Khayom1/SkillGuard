@@ -63,7 +63,7 @@ skillguard ./my-skill --baseline .skillguard-baseline.json
 
 Matching is exact on the unambiguous JSON tuple `ruleId + file + line + message`. Suppressed findings appear in the report under `suppressed` when using JSON. Creating a new baseline requires at least one supported file and a complete scan; any skipped item makes the command fail without writing or replacing the output. An existing baseline is not applied when creating a new one.
 
-Baseline documents are limited to 8 MiB and 20,000 accepted entries. UTF-8 field lengths are checked before serialization (including bounded rule IDs, file paths, messages, reasons, and authors). The loader, writer, and direct apply API enforce the same entry and field limits. An oversized or malformed document is rejected, and a failed write leaves any existing baseline unchanged.
+Baseline documents are limited to 8 MiB and 20,000 accepted entries. UTF-8 field lengths are checked before serialization (including bounded rule IDs, file paths, messages, reasons, and authors). The loader, writer, and direct apply API enforce the same entry and field limits. An oversized or malformed document is rejected, and a failed write leaves any existing baseline unchanged. Schema version 1 accepts only plain enumerable data fields from its documented schema; unknown keys, accessors, inherited required fields, and non-enumerable fields are rejected.
 
 ## Custom rule packs
 

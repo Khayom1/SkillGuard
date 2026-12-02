@@ -468,6 +468,22 @@ test('baseline API enforces finding count and bounded UTF-8 fields', () => {
   );
 });
 
+test('baseline API rejects inherited and non-enumerable schema fields', () => {
+  const finding = { ruleId: 'SG001', file: 'skill/SKILL.md', line: 1, message: 'Reviewed finding', severity: 'low' };
+  const inherited = Object.assign(Object.create({ ruleId: 'SG001' }), {
+    file: 'skill/SKILL.md', line: 1, message: 'Reviewed finding', severity: 'low'
+  });
+  assert.throws(() => createBaselineDocument({ findings: [inherited] }), /plain object/);
+
+  const hidden = { ...finding };
+  Object.defineProperty(hidden, 'message', { value: 'Reviewed finding', enumerable: false });
+  assert.throws(() => createBaselineDocument({ findings: [hidden] }), /enumerable data properties/);
+
+  const document = createBaselineDocument({ findings: [finding] });
+  Object.defineProperty(document.accepted[0], 'message', { value: 'Reviewed finding', enumerable: false });
+  assert.throws(() => applyBaseline([finding], document), /enumerable data properties/);
+});
+
 test('baseline writer rejects oversized documents without replacing existing output', async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-baseline-size-'));
   t.after(() => fs.rm(temp, { recursive: true, force: true }));

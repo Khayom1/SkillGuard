@@ -32,10 +32,20 @@ function assertPlainObject(value, label) {
   }
   for (const key of Object.getOwnPropertyNames(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !Object.hasOwn(descriptor, 'value')) {
-      throw new TypeError(label + ' fields must be data properties.');
+    if (!descriptor || !Object.hasOwn(descriptor, 'value') || !descriptor.enumerable) {
+      throw new TypeError(label + ' fields must be enumerable data properties.');
     }
   }
+}
+
+
+function assertRequiredKeys(value, required, label) {
+  const missing = required.find((key) => !Object.hasOwn(value, key));
+  if (missing) throw new TypeError(label + ' is missing required field: ' + missing);
+}
+
+function optionalOwn(value, key) {
+  return Object.hasOwn(value, key) ? value[key] : undefined;
 }
 
 function assertAllowedKeys(value, allowed, label) {
@@ -68,23 +78,24 @@ function validateLine(value) {
 
 function validateEntry(entry) {
   assertPlainObject(entry, 'Baseline entry');
+  assertRequiredKeys(entry, ['ruleId', 'file', 'line', 'message', 'severity'], 'Baseline entry');
   assertAllowedKeys(entry, ENTRY_KEYS, 'Baseline entry');
   assertStringField(entry.ruleId, 'ruleId', 128, { allowEmpty: false });
   assertStringField(entry.file, 'file', 2048, { allowEmpty: false });
   validateLine(entry.line);
   assertStringField(entry.message, 'message', MAX_BASELINE_FIELD_BYTES, { allowEmpty: false });
   assertStringField(entry.severity, 'severity', 32, { allowEmpty: false });
-  assertStringField(entry.id, 'id', 64, { optional: true, allowEmpty: false });
-  assertStringField(entry.acceptedAt, 'acceptedAt', 64, { optional: true, allowEmpty: false });
-  assertStringField(entry.reason, 'reason', 1024, { optional: true });
-  assertStringField(entry.author, 'author', 256, { optional: true });
+  assertStringField(optionalOwn(entry, 'id'), 'id', 64, { optional: true, allowEmpty: false });
+  assertStringField(optionalOwn(entry, 'acceptedAt'), 'acceptedAt', 64, { optional: true, allowEmpty: false });
+  assertStringField(optionalOwn(entry, 'reason'), 'reason', 1024, { optional: true });
+  assertStringField(optionalOwn(entry, 'author'), 'author', 256, { optional: true });
 }
 
 function estimateBaselineBytes(document) {
   const header = { schemaVersion: document.schemaVersion, accepted: [] };
-  if (document.tool !== undefined) header.tool = document.tool;
-  if (document.version !== undefined) header.version = document.version;
-  if (document.createdAt !== undefined) header.createdAt = document.createdAt;
+  if (Object.hasOwn(document, 'tool')) header.tool = optionalOwn(document, 'tool');
+  if (Object.hasOwn(document, 'version')) header.version = optionalOwn(document, 'version');
+  if (Object.hasOwn(document, 'createdAt')) header.createdAt = optionalOwn(document, 'createdAt');
   let total = Buffer.byteLength(JSON.stringify(header), 'utf8');
 
   for (let index = 0; index < document.accepted.length; index += 1) {
@@ -102,6 +113,7 @@ function estimateBaselineBytes(document) {
 
 function validateBaselineDocument(document) {
   assertPlainObject(document, 'Baseline document');
+  assertRequiredKeys(document, ['schemaVersion', 'accepted'], 'Baseline document');
   assertAllowedKeys(document, DOCUMENT_KEYS, 'Baseline document');
   if (!document || document.schemaVersion !== 1 || !Array.isArray(document.accepted)) {
     throw new Error('Baseline file is missing schemaVersion=1 or accepted[].');
@@ -109,12 +121,12 @@ function validateBaselineDocument(document) {
   if (document.accepted.length > MAX_BASELINE_ENTRIES) {
     throw new RangeError('Baseline contains more than ' + MAX_BASELINE_ENTRIES + ' accepted entries.');
   }
-  assertStringField(document.tool, 'tool', 64, { optional: true, allowEmpty: false });
-  if (document.tool !== undefined && document.tool !== 'SkillGuard') {
+  assertStringField(optionalOwn(document, 'tool'), 'tool', 64, { optional: true, allowEmpty: false });
+  if (Object.hasOwn(document, 'tool') && document.tool !== undefined && document.tool !== 'SkillGuard') {
     throw new TypeError('Baseline tool must be SkillGuard.');
   }
-  assertStringField(document.version, 'version', 128, { optional: true, allowEmpty: false });
-  assertStringField(document.createdAt, 'createdAt', 64, { optional: true, allowEmpty: false });
+  assertStringField(optionalOwn(document, 'version'), 'version', 128, { optional: true, allowEmpty: false });
+  assertStringField(optionalOwn(document, 'createdAt'), 'createdAt', 64, { optional: true, allowEmpty: false });
   estimateBaselineBytes(document);
   return document;
 }
@@ -122,10 +134,10 @@ function validateBaselineDocument(document) {
 export function createBaselineDocument(options = {}) {
   assertPlainObject(options, 'Baseline options');
   assertAllowedKeys(options, new Set(['findings', 'reason', 'author', 'version']), 'Baseline options');
-  const findings = options.findings ?? [];
-  const reason = options.reason ?? '';
-  const author = options.author ?? '';
-  const version = options.version ?? '1';
+  const findings = (Object.hasOwn(options, 'findings') ? options.findings : undefined) ?? [];
+  const reason = (Object.hasOwn(options, 'reason') ? options.reason : undefined) ?? '';
+  const author = (Object.hasOwn(options, 'author') ? options.author : undefined) ?? '';
+  const version = (Object.hasOwn(options, 'version') ? options.version : undefined) ?? '1';
   if (!Array.isArray(findings)) throw new TypeError('Baseline findings must be an array.');
   if (findings.length > MAX_BASELINE_ENTRIES) {
     throw new RangeError('Baseline cannot contain more than ' + MAX_BASELINE_ENTRIES + ' findings.');
@@ -140,6 +152,7 @@ export function createBaselineDocument(options = {}) {
 
   for (const finding of findings) {
     assertPlainObject(finding, 'Finding');
+    assertRequiredKeys(finding, ['ruleId', 'file', 'line', 'message', 'severity'], 'Finding');
     assertStringField(finding.ruleId, 'ruleId', 128, { allowEmpty: false });
     assertStringField(finding.file, 'file', 2048, { allowEmpty: false });
     validateLine(finding.line);
