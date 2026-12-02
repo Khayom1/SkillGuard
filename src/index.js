@@ -7,6 +7,6 @@ export { RULES, SEVERITY_ORDER } from './rules.js';
 export { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
 export { readZipTextMembers } from './zip.js';
 export { analyzeDataFlow, supportsDataFlow } from './dataflow.js';
-export { applyBaseline, createBaselineDocument, loadBaseline, writeBaseline } from './baseline.js';
+export { applyBaseline, createBaselineDocument, loadBaseline, writeBaseline, MAX_BASELINE_BYTES, MAX_BASELINE_ENTRIES, MAX_BASELINE_FIELD_BYTES } from './baseline.js';
 export { loadRulePack, applyRulePacks } from './packs.js';
 export { buildProvenance, readLocalGitRevision } from './provenance.js';

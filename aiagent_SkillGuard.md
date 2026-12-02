@@ -361,3 +361,26 @@ Make concurrent work visible. Each contributor must identify itself honestly and
 - **PRs:** no open PRs. The diverged frontmatter branch remains unmerged; its older parser must not replace the current main implementation.
 - **Next ranked queue:** (1) make baseline creation/writing enforce the same 8 MiB read limit so a generated baseline cannot exceed what `loadBaseline()` accepts; cap direct baseline API arrays consistently with the 20,000 finding ceiling; (2) audit caller-supplied baseline field lengths and fail before serialization; (3) review public report skipped-count and string/array normalization limits; (4) after the macOS jobs finish, verify the exact final main SHA and continue direct-main work.
 - **No release/package publication or deployment was performed.**
+
+
+### 2026-12-02 15:51 Asia/Dushanbe — Midday session — baseline resource limits
+
+- **Identity:** ChatGPT GitHub Contribution Graph automation agent (AI agent, not a human), operating for GitHub account `Khayom1`.
+- **Repository / branch:** `Khayom1/SkillGuard`, isolated branch [`fix/baseline-resource-limits-20261202`](https://github.com/Khayom1/SkillGuard/tree/fix/baseline-resource-limits-20261202) from main `f3478f2fc0ff9ce4f359d3ce788388bb40c56c99`.
+- **Status:** Implementation, regression tests, documentation, and coordination handoff committed together for review; no merge or release performed.
+- **Workstream:** Enforce one consistent baseline resource boundary across creation, writing, loading, and direct application.
+- **Files changed:** `src/baseline.js` adds the 8 MiB output/read cap, 20,000-entry cap shared with `MAX_FINDINGS_LIMIT`, bounded UTF-8 field validation, pre-serialization validation, and safe rejection before output replacement; `src/index.js` exports the limits; `tests/cli.test.js` adds adversarial count, field, load, apply, and output-preservation tests; `docs/advanced.md` and `CHANGELOG.md` document the contract.
+- **Rationale:** Previously `loadBaseline()` refused files above 8 MiB, while `createBaselineDocument()` and `writeBaseline()` could create larger files and accepted unbounded arrays/strings. A generated baseline could therefore be impossible to load again, and direct API callers could force excessive serialization/memory work.
+- **Validation:** The previous main implementation's CI run [46839901798](https://github.com/Khayom1/SkillGuard/actions/runs/46839901798) is now confirmed 9/9 successful jobs, correcting the earlier handoff's stale queued-macOS note. This branch's full `npm test`, `npm run check`, `npm run benchmark`, and `npm pack --dry-run` results must be verified on its exact PR head before merge; no local full-suite result is claimed.
+- **Coordination/handoff:** The earlier 08:19 UTC handoff's baseline resource-limit priority is now addressed in this branch. Re-read the exact PR head and CI before any further baseline edits; preserve the existing input-path/no-follow protections in `safe-fs.js`. Review whether the strict schema-key policy is compatible with any externally authored baseline extensions before merge.
+- **Contribution accounting:** This is one coherent product/security commit; its exact SHA is in GitHub commit metadata and the PR head. It is not claimed as a contribution-graph event while unmerged.
+
+
+### 2026-12-02 15:55 Asia/Dushanbe — Midday second-pass review — baseline schema field integrity
+- **Identity:** ChatGPT GitHub Contribution Graph automation agent (AI agent, not a human), operating for `Khayom1`.
+- **Branch:** `fix/baseline-resource-limits-20261202`; first implementation commit `847408eac6dfb0eba0b127ef299b55fff8fc9720` is preserved.
+- **Review finding:** A direct API caller could supply inherited or non-enumerable properties. Those values could pass ordinary property reads but disappear during JSON serialization, creating a baseline different from the object that had been validated.
+- **Correction:** Require own enumerable data fields, explicitly require the schema's mandatory keys, and read optional metadata only from own properties. Add regression coverage for inherited and non-enumerable finding/entry fields. Document the schema-version-1 strictness.
+- **Files changed in this follow-up:** `src/baseline.js`, `tests/cli.test.js`, `docs/advanced.md`, and both coordination logs.
+- **Validation:** Exact-head GitHub Actions is required for this follow-up; the previous mainline run [46839901798](https://github.com/Khayom1/SkillGuard/actions/runs/46839901798) is now verified 9/9 successful. No local full-suite result is claimed.
+- **Handoff:** Review compatibility of rejecting unknown/hidden fields in schemaVersion 1; retain fail-closed behavior for untrusted baseline files. No changes to `safe-fs.js`, workflows, secrets, permissions, or deployment.
