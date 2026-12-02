@@ -14,6 +14,8 @@ export const MAX_FINDINGS_LIMIT = 20_000;
 export const MAX_ANALYSIS_BYTES_PER_FILE = MAX_FILE_BYTES;
 export const MAX_REPORT_SKIPPED_ITEMS = 1_000;
 
+export { MAX_ANALYSIS_LINES_PER_FILE };
+
 export function limitAnalysisText(value, maxLines = MAX_ANALYSIS_LINES_PER_FILE, maxBytes = MAX_ANALYSIS_BYTES_PER_FILE) {
   if (!Number.isSafeInteger(maxLines) || maxLines < 1 || maxLines > MAX_ANALYSIS_LINES_PER_FILE) {
     throw new RangeError('maxLines must be a positive safe integer no greater than ' + MAX_ANALYSIS_LINES_PER_FILE + '.');
