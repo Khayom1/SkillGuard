@@ -11,12 +11,11 @@ function addFinding(findings, file, line, ruleId, message, snippet = '', extra =
   const rule = RULE_BY_ID.get(ruleId);
   if (!rule) return;
   findings.push({
-    ...extra,
     ruleId,
     ruleName: rule.name,
     severity: rule.severity,
-    confidence: 'heuristic',
-    evidence: 'static-pattern',
+    confidence: typeof extra.confidence === 'string' ? sanitizeAndRedactText(extra.confidence).slice(0, 32) : 'heuristic',
+    evidence: typeof extra.evidence === 'string' ? sanitizeAndRedactText(extra.evidence).slice(0, 64) : 'static-pattern',
     message: sanitizeAndRedactText(message),
     file: sanitizeAndRedactText(file),
     line,

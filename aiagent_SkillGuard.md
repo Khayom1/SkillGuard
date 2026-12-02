@@ -132,3 +132,6 @@ Make concurrent work visible. Each contributor must identify itself honestly and
 
 
 - **Implementation progress (2026-12-02T05:12:00Z):** Prepared a shared offline sanitizer module and a single report-normalization boundary. The proposed security slice covers SG022 data-flow findings, custom-pack findings, caller-supplied reports, skipped metadata, provenance paths, terminal/control-character rendering, Markdown injection, and custom SARIF rule metadata. Added adversarial tests and updated the CLI syntax-check list, advanced/rule-authoring/threat-model documentation, and changelog. Changes are prepared as Git blobs only; no source implementation has been committed yet. The last main CI run remains complete, with no active main workflow observed.
+
+
+- **CI diagnostic (2026-12-02T05:12:00Z):** Exact-head run 238 (`21210e0724e916c6d78b1b8d7afef32a8c518d17`) completed with 9/9 matrix jobs failing at the same regression: SG020 expected `evidence: mixed-script-token`, but the new `addFinding` whitelist defaulted it to `static-pattern`. The failure was traced to the extra-metadata merge; report-critical fields must remain protected while the explicitly supported confidence/evidence metadata is sanitized and preserved. A corrective scanner blob is prepared; no other failing test was observed in the sampled job logs.
