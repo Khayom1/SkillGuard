@@ -2,28 +2,22 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { VERSION } from './version.js';
+import { readRegularFile } from './safe-fs.js';
 import { sanitizeAndRedactText } from './sanitize.js';
 
-async function readSmallFile(filePath, maxBytes = 4096) {
-  let handle;
+async function readSmallFile(filePath, allowedRoot, maxBytes = 4096) {
   try {
-    handle = await fs.open(filePath, 'r');
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > maxBytes || stat.size < 1) return null;
-    const buffer = Buffer.alloc(stat.size);
-    await handle.read(buffer, 0, stat.size, 0);
-    return buffer.toString('utf8');
+    const result = await readRegularFile(filePath, { maxBytes, allowedRoot });
+    if (result.oversized || result.stat.size < 1) return null;
+    return result.bytes.toString('utf8');
   } catch {
     return null;
-  } finally {
-    await handle?.close();
   }
 }
 
 function insideDir(root, candidate) {
-  const resolvedRoot = path.resolve(root);
-  const resolved = path.resolve(candidate);
-  return resolved === resolvedRoot || resolved.startsWith(resolvedRoot + path.sep);
+  const relative = path.relative(path.resolve(root), path.resolve(candidate));
+  return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
 }
 
 /**
@@ -32,21 +26,38 @@ function insideDir(root, candidate) {
 export async function readLocalGitRevision(startPath) {
   let current = path.resolve(startPath);
   for (let depth = 0; depth < 8; depth += 1) {
-    const gitPath = path.join(current, '.git');
+    let canonicalCurrent;
+    try {
+      canonicalCurrent = await fs.realpath(current);
+    } catch {
+      canonicalCurrent = current;
+    }
+    const gitPath = path.join(canonicalCurrent, '.git');
     let gitDir = null;
     try {
       const stat = await fs.lstat(gitPath);
-      if (stat.isDirectory()) gitDir = gitPath;
-      else if (stat.isFile()) {
-        const pointer = await readSmallFile(gitPath);
+      if (stat.isDirectory()) {
+        const candidate = await fs.realpath(gitPath);
+        if (insideDir(canonicalCurrent, candidate)) gitDir = candidate;
+      } else if (stat.isFile()) {
+        const pointer = await readSmallFile(gitPath, canonicalCurrent);
         const match = pointer && /^gitdir:\s*(.+)\s*$/m.exec(pointer);
-        if (match) gitDir = path.resolve(current, match[1].trim());
+        if (match) {
+          const candidate = path.resolve(canonicalCurrent, match[1].trim());
+          if (insideDir(canonicalCurrent, candidate)) {
+            const candidateStat = await fs.lstat(candidate);
+            if (candidateStat.isDirectory()) {
+              const canonicalGitDir = await fs.realpath(candidate);
+              if (insideDir(canonicalCurrent, canonicalGitDir)) gitDir = canonicalGitDir;
+            }
+          }
+        }
       }
     } catch {
       gitDir = null;
     }
     if (gitDir) {
-      const head = await readSmallFile(path.join(gitDir, 'HEAD'));
+      const head = await readSmallFile(path.join(gitDir, 'HEAD'), gitDir);
       if (!head) return null;
       const trimmed = head.trim();
       if (/^[0-9a-f]{40}$/i.test(trimmed)) return { commit: trimmed.toLowerCase(), ref: null, source: 'local-git' };
@@ -56,12 +67,12 @@ export async function readLocalGitRevision(startPath) {
       if (ref.includes('..') || path.isAbsolute(ref)) return null;
       const refFile = path.resolve(gitDir, ref);
       if (!insideDir(gitDir, refFile)) return null;
-      const commitText = (await readSmallFile(refFile) ?? '').trim();
+      const commitText = (await readSmallFile(refFile, gitDir) ?? '').trim();
       const commit = /^[0-9a-f]{40}$/i.test(commitText) ? commitText.toLowerCase() : null;
       return { commit, ref: sanitizeAndRedactText(ref).slice(0, 256), source: 'local-git' };
     }
-    const parent = path.dirname(current);
-    if (parent === current) return null;
+    const parent = path.dirname(canonicalCurrent);
+    if (parent === canonicalCurrent) return null;
     current = parent;
   }
   return null;

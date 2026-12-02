@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use locale-independent UTF-16 code-unit ordering for directory enumeration, finding paths, and integrity-lock entries to keep generated output reproducible across host locales.
 
 ### Security
+- Restrict local Git provenance reads to in-root gitdir targets and no-follow metadata files so untrusted .git pointers cannot read outside paths.
 - Refuse to create a baseline from an empty or incomplete scan, and use an unambiguous tuple key so delimiter-containing paths or messages cannot suppress unrelated findings.
 - Report the 2,000-file provenance hash cap and exact omitted-file count in JSON, text, Markdown, and SARIF outputs.
 - Bound custom rule packs by file size, rule count, pattern length and aggregate size; reject duplicate/reserved IDs, stateful regex flags, lookarounds, backreferences, and common catastrophic-backtracking patterns, including nested quantified groups, quantified alternations, and multiple unbounded quantifiers.

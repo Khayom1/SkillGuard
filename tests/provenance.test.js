@@ -66,3 +66,36 @@ test('discloses provenance hash truncation instead of silently omitting files', 
   assert.equal(sarif.runs[0].properties.provenanceContentHashesTruncated, true);
   assert.equal(sarif.runs[0].properties.provenanceContentHashesOmitted, 1);
 });
+
+
+test('does not follow external gitdir pointers or symlinked metadata files', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-git-root-'));
+  const external = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-git-external-'));
+  t.after(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(external, { recursive: true, force: true });
+  });
+  const commit = 'b'.repeat(40);
+  await fs.mkdir(path.join(external, 'refs', 'heads'), { recursive: true });
+  await fs.writeFile(path.join(external, 'HEAD'), 'ref: refs/heads/main\n');
+  await fs.writeFile(path.join(external, 'refs', 'heads', 'main'), commit + '\n');
+  await fs.writeFile(path.join(root, '.git'), 'gitdir: ' + external + '\n');
+  assert.equal(await readLocalGitRevision(root), null);
+
+  await fs.rm(path.join(root, '.git'));
+  const localGit = path.join(root, '.git');
+  await fs.mkdir(localGit);
+  const externalHead = path.join(external, 'external-HEAD');
+  await fs.writeFile(externalHead, commit + '\n');
+  await fs.symlink(externalHead, path.join(localGit, 'HEAD'), 'file');
+  assert.equal(await readLocalGitRevision(root), null);
+
+  await fs.rm(path.join(localGit, 'HEAD'));
+  await fs.writeFile(path.join(localGit, 'HEAD'), 'ref: refs/heads/main\n');
+  await fs.mkdir(path.join(localGit, 'refs', 'heads'), { recursive: true });
+  const externalRef = path.join(external, 'external-ref');
+  await fs.writeFile(externalRef, commit + '\n');
+  await fs.symlink(externalRef, path.join(localGit, 'refs', 'heads', 'main'), 'file');
+  const revision = await readLocalGitRevision(root);
+  assert.equal(revision.commit, null);
+});

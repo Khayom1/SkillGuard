@@ -97,9 +97,9 @@ JSON and Markdown reports include `provenance`:
 
 - scanner version and scan time
 - SHA-256 of each inspected text
-- local Git commit and ref when a `.git` directory is present
+- local Git commit and ref when a `.git` directory or in-root gitdir pointer is present
 
-SkillGuard reads those files directly. It does not run `git` and it does not contact a remote.
+SkillGuard reads those files through bounded no-follow access. Gitdir pointers are followed only when their targets resolve within the directory containing the pointer; external targets and symlinked metadata files are ignored. It does not run `git` and it does not contact a remote.
 
 ```bash
 skillguard ./my-skill --format markdown --output review.md
