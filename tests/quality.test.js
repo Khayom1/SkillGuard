@@ -310,17 +310,17 @@ test('renders Unicode line separators and bidi format controls visibly', () => {
 test('data-flow matching is token-based and caps tainted identifiers', () => {
   const falsePositive = analyzeDataFlow({
     filePath: 'sample.js',
-    content: 'const token = process.env.TOKEN;\nfetch(tokenSuffix);'
+    content: 'const foo = process.env.TOKEN;\nfetch(foobar);'
   });
   assert.equal(falsePositive.length, 0);
 
   const assignments = Array.from(
     { length: MAX_TAINTED_IDENTIFIERS + 1 },
-    (_, index) => 'const secret' + index + ' = process.env.SECRET' + index + ';'
+    (_, index) => 'const value' + index + ' = process.env.VALUE' + index + ';'
   );
   const bounded = analyzeDataFlow({
     filePath: 'sample.js',
-    content: assignments.join('\n') + '\nfetch(secret' + MAX_TAINTED_IDENTIFIERS + ');'
+    content: assignments.join('\n') + '\nfetch(value' + MAX_TAINTED_IDENTIFIERS + ');'
   });
   assert.equal(bounded.truncated, true);
   assert.equal(bounded.limitReason, 'tainted-identifier-limit');

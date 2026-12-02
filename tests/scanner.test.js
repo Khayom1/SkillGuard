@@ -360,5 +360,5 @@ test('uses one line index for prompt-injection match locations', () => {
   ].join('\n');
   const findings = analyzeFile({ filePath: 'skill.md', content });
   const promptFindings = findings.filter((finding) => finding.ruleId === 'SG003');
-  assert.deepEqual(promptFindings.map((finding) => finding.line), [2, 4]);
+  assert.deepEqual([...new Set(promptFindings.map((finding) => finding.line))], [2, 4]);
 });

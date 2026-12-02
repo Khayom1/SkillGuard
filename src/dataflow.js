@@ -21,6 +21,11 @@ const SINK_PATTERNS = [
   /\bwget\b/
 ];
 const IDENTIFIER = /[A-Za-z_][A-Za-z0-9_]*/g;
+const SENSITIVE_NAMES = new Set(['secret', 'token', 'password', 'credential', 'apikey', 'api_key', 'api-key']);
+
+function isSensitiveName(name) {
+  return SENSITIVE_NAMES.has(name.toLowerCase());
+}
 export const MAX_TAINTED_IDENTIFIERS = 256;
 const MAX_IDENTIFIERS_PER_LINE = 10000;
 
@@ -71,20 +76,12 @@ export function analyzeDataFlow({ filePath, content }) {
   if (collected.truncated) {
     findings.truncated = true;
     findings.limitReason = 'tainted-identifier-limit';
+    return findings;
   }
 
-  lines.forEach((line, index) => {
-    const isSink = SINK_PATTERNS.some((re) => re.test(line));
-    if (!isSink) return;
-
-    if (JS_SOURCE.test(line) || /(?:secret|token|password|api[_-]?key)/i.test(line)) {
-      findings.push({
-        line: index + 1,
-        message: 'Possible data-flow: secret/environment source reaches a network or execution sink on the same line.',
-        snippet: line.slice(0, 180)
-      });
-      return;
-    }
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!SINK_PATTERNS.some((re) => re.test(line))) continue;
 
     const identifiers = [];
     IDENTIFIER.lastIndex = 0;
@@ -93,18 +90,29 @@ export function analyzeDataFlow({ filePath, content }) {
       identifiers.push(match[0]);
       if (identifiers.length > MAX_IDENTIFIERS_PER_LINE) {
         findings.truncated = true;
-        findings.limitReason ??= 'dataflow-token-limit';
-        return;
+        findings.limitReason = 'dataflow-token-limit';
+        break;
       }
     }
+    if (findings.truncated) break;
+
+    if (JS_SOURCE.test(line) || identifiers.some(isSensitiveName)) {
+      findings.push({
+        line: index + 1,
+        message: 'Possible data-flow: secret/environment source reaches a network or execution sink on the same line.',
+        snippet: line.slice(0, 180)
+      });
+      continue;
+    }
+
     const matchedName = identifiers.find((name) => tainted.has(name));
-    if (!matchedName) return;
+    if (!matchedName) continue;
     findings.push({
       line: index + 1,
       message: 'Possible data-flow: identifier "' + matchedName + '" (assigned from env/secret-like source) reaches a network or execution sink.',
       snippet: line.slice(0, 180)
     });
-  });
+  }
 
   return findings;
 }
