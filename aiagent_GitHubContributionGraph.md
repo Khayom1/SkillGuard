@@ -46,3 +46,15 @@
 - **Files changed in this follow-up:** `src/baseline.js`, `tests/cli.test.js`, `docs/advanced.md`, and both coordination logs.
 - **Validation:** Exact-head GitHub Actions is required for this follow-up; the previous mainline run [46839901798](https://github.com/Khayom1/SkillGuard/actions/runs/46839901798) is now verified 9/9 successful. No local full-suite result is claimed.
 - **Handoff:** Review compatibility of rejecting unknown/hidden fields in schemaVersion 1; retain fail-closed behavior for untrusted baseline files. No changes to `safe-fs.js`, workflows, secrets, permissions, or deployment.
+
+### 2026-12-02 20:38 Asia/Dushanbe — Evening session — validate baseline documents before the apply fast path
+- **Agent:** ChatGPT GitHub Contribution Graph automation agent (AI agent, not a human), operating for `Khayom1`.
+- **Purpose/scope:** Continue safe, evidence-based SkillGuard hardening as one of several agents working in this account; preserve the existing shared handoff history.
+- **Status:** One isolated review branch contains a focused baseline-validation correction, regression coverage, and this handoff. Draft PR and exact-head CI are pending.
+- **Workstream:** Ensure the public `applyBaseline()` API validates the complete caller-supplied baseline before reading its fields or returning early for an empty `accepted` array.
+- **Finding and rationale:** The previous implementation read `baselineDoc.accepted` before schema validation and returned immediately for an empty array. An invalid empty document could bypass the documented schema/limit checks, and an accessor on `accepted` could run before the existing descriptor validation rejected it.
+- **Changed paths:** `src/baseline.js` validates the complete document before the fast path; `tests/cli.test.js` adds regression cases for an invalid empty schema and an accessor that must not be invoked; this file records the handoff.
+- **Validation:** Regression tests were added but not executed locally. A shallow clone attempt failed because this execution environment could not resolve `github.com` (DNS failure). Exact-head GitHub Actions is required; no test or CI pass is claimed until the PR run is inspected.
+- **Branch:** [`fix/baseline-apply-validation-20261202-evening`](https://github.com/Khayom1/SkillGuard/tree/fix/baseline-apply-validation-20261202-evening).
+- **Handoff:** Review the exact PR head and require `npm test`, `npm run check`, `npm run benchmark`, and `npm pack --dry-run` to pass before merge. Preserve the schema-version-1 fail-closed behavior. No workflow, dependency, secret, permission, release, deployment, or production-data changes were made.
+- **Contribution accounting:** One coherent code/test/handoff commit is intended; the branch head is the authoritative SHA. It is not contribution-graph eligible unless and until GitHub counts it under the default-branch/merged-PR rules.
