@@ -1,4 +1,4 @@
-import { analyzeFileDetailed as baseAnalyzeFileDetailed, createReport, getRule, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT } from './scanner.js';
+import { analyzeFileDetailed as baseAnalyzeFileDetailed, createReport, getRule, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_BYTES_PER_FILE } from './scanner.js';
 import { analyzeDataFlow } from './dataflow.js';
 import { applyRulePacksDetailed } from './packs.js';
 import { RULES } from './rules.js';
@@ -15,7 +15,7 @@ function addReason(findings, reasons, reason) {
 export function analyzeFileDetailed(input, options = {}) {
   const maxFindings = options.maxFindings ?? DEFAULT_MAX_FINDINGS;
   if (!Number.isSafeInteger(maxFindings) || maxFindings < 1 || maxFindings > MAX_FINDINGS_LIMIT) throw new RangeError('maxFindings must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
-  const base = baseAnalyzeFileDetailed(input, { maxFindings, maxLines: options.maxLines });
+  const base = baseAnalyzeFileDetailed(input, { maxFindings, maxLines: options.maxLines, maxBytes: options.maxBytes ?? MAX_ANALYSIS_BYTES_PER_FILE });
   const findings = base.findings;
   const reasons = new Set(base.truncationReasons);
   const filePath = input.filePath ? String(input.filePath).split('\\').join('/') : '<input>';
@@ -23,7 +23,7 @@ export function analyzeFileDetailed(input, options = {}) {
   const text = String(input.content ?? '');
 
   if (!reasons.has('findings') && findings.length < maxFindings) {
-    const dataFlowFindings = analyzeDataFlow({ filePath, content: text }, { maxFindings: maxFindings - findings.length, maxLines: options.maxLines });
+    const dataFlowFindings = analyzeDataFlow({ filePath, content: text }, { maxFindings: maxFindings - findings.length, maxLines: options.maxLines, maxBytes: options.maxBytes ?? MAX_ANALYSIS_BYTES_PER_FILE });
     for (const item of dataFlowFindings) {
       if (findings.length >= maxFindings) { addReason(findings, reasons, 'findings'); break; }
       const rule = RULE_BY_ID.get('SG022');
@@ -46,6 +46,7 @@ export function analyzeFileDetailed(input, options = {}) {
       maxEvaluations: options.maxPackEvaluations,
       maxCharacters: options.maxPackCharacters,
       maxLines: options.maxLines,
+      maxBytes: options.maxBytes ?? MAX_ANALYSIS_BYTES_PER_FILE,
       packBudget: options.packBudget
     });
     for (const item of packResult.findings) {
@@ -62,4 +63,4 @@ export function analyzeFile(input, options = {}) {
   return analyzeFileDetailed(input, options).findings;
 }
 
-export { createReport, getRule, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT };
+export { createReport, getRule, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_BYTES_PER_FILE };

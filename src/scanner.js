@@ -11,20 +11,34 @@ const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 export const DEFAULT_MAX_FINDINGS = 10_000;
 export const MAX_FINDINGS_LIMIT = 20_000;
 export const MAX_ANALYSIS_LINES_PER_FILE = 100_000;
+export const MAX_ANALYSIS_BYTES_PER_FILE = 1024 * 1024;
 export const MAX_REPORT_SKIPPED_ITEMS = 1_000;
 
-export function limitAnalysisText(value, maxLines = MAX_ANALYSIS_LINES_PER_FILE) {
+export function limitAnalysisText(value, maxLines = MAX_ANALYSIS_LINES_PER_FILE, maxBytes = MAX_ANALYSIS_BYTES_PER_FILE) {
   if (!Number.isSafeInteger(maxLines) || maxLines < 1 || maxLines > MAX_ANALYSIS_LINES_PER_FILE) {
     throw new RangeError('maxLines must be a positive safe integer no greater than ' + MAX_ANALYSIS_LINES_PER_FILE + '.');
   }
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_ANALYSIS_BYTES_PER_FILE) {
+    throw new RangeError('maxBytes must be a positive safe integer no greater than ' + MAX_ANALYSIS_BYTES_PER_FILE + '.');
+  }
   const text = String(value ?? '');
   let lines = 1;
-  for (let index = 0; index < text.length; index += 1) {
-    if (text.charCodeAt(index) === 10 && ++lines > maxLines) {
-      return { content: text.slice(0, index), truncated: true };
+  let bytes = 0;
+  let offset = 0;
+  while (offset < text.length) {
+    const codePoint = text.codePointAt(offset);
+    const characterLength = codePoint > 0xffff ? 2 : 1;
+    const characterBytes = codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+    if (bytes + characterBytes > maxBytes) {
+      return { content: text.slice(0, offset), truncated: true, reason: 'bytes' };
     }
+    if (codePoint === 10 && ++lines > maxLines) {
+      return { content: text.slice(0, offset), truncated: true, reason: 'lines' };
+    }
+    bytes += characterBytes;
+    offset += characterLength;
   }
-  return { content: text, truncated: false };
+  return { content: text, truncated: false, reason: null };
 }
 
 function createLineIndex(text) {
@@ -342,7 +356,7 @@ export function analyzeFileDetailed({ filePath, content }, options = {}) {
   if (!Number.isSafeInteger(maxFindings) || maxFindings < 1 || maxFindings > MAX_FINDINGS_LIMIT) {
     throw new RangeError('maxFindings must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
   }
-  const limited = limitAnalysisText(content, options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE);
+  const limited = limitAnalysisText(content, options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE, options.maxBytes ?? MAX_ANALYSIS_BYTES_PER_FILE);
   const file = filePath ? filePath.split(path.sep).join('/') : '<input>';
   const text = limited.content;
   const findings = createFindingCollector(maxFindings);
@@ -378,7 +392,7 @@ export function analyzeFileDetailed({ filePath, content }, options = {}) {
     }
   }
 
-  if (limited.truncated) markTruncated(findings, 'lines');
+  if (limited.truncated) markTruncated(findings, limited.reason ?? 'lines');
   return { findings, truncated: findings.truncated, truncationReasons: [...findings.truncationReasons] };
 }
 

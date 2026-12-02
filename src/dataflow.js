@@ -4,7 +4,7 @@
  * to network or execution sinks within the same file.
  */
 
-import { DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_LINES_PER_FILE, limitAnalysisText } from './scanner.js';
+import { DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_LINES_PER_FILE, MAX_ANALYSIS_BYTES_PER_FILE, limitAnalysisText } from './scanner.js';
 
 const JS_SOURCE = /\b(?:process\.env(?:\.[A-Za-z0-9_]+|\[[^\]]+\])|Deno\.env\.get\s*\(|os\.environ(?:\[[^\]]+\]|\.get\s*\()|os\.getenv\s*\()/;
 const JS_ASSIGN = /(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;\n]+)/g;
@@ -84,8 +84,8 @@ export function analyzeDataFlow({ filePath, content }, options = {}) {
   if (!Number.isSafeInteger(maxFindings) || maxFindings < 1 || maxFindings > MAX_FINDINGS_LIMIT) {
     throw new RangeError('maxFindings must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
   }
-  const limited = limitAnalysisText(String(content), options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE);
-  if (limited.truncated) mark('lines');
+  const limited = limitAnalysisText(String(content), options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE, options.maxBytes ?? MAX_ANALYSIS_BYTES_PER_FILE);
+  if (limited.truncated) mark(limited.reason ?? 'lines');
   const lines = limited.content.split(/\r?\n/u);
   const collected = collectTaintedNames(limited.content, language);
   const tainted = collected.tainted;

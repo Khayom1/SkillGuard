@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readRegularFile } from './safe-fs.js';
 import { RULES } from './rules.js';
 import { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
-import { DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_LINES_PER_FILE, limitAnalysisText } from './scanner.js';
+import { DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_LINES_PER_FILE, MAX_ANALYSIS_BYTES_PER_FILE, limitAnalysisText } from './scanner.js';
 
 const MAX_PACK_BYTES = 2 * 1024 * 1024;
 const MAX_PACKS = 10;
@@ -218,11 +218,11 @@ export function applyRulePacksDetailed(text, file, packs, options = {}) {
   }
   const maxEvaluations = Math.min(requestedEvaluations, budget?.remainingEvaluations ?? MAX_PACK_EVALUATIONS);
   const maxCharacters = Math.min(requestedCharacters, budget?.remainingCharacters ?? MAX_PACK_SCAN_CHARACTERS);
-  const limited = limitAnalysisText(String(text), options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE);
+  const limited = limitAnalysisText(String(text), options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE, options.maxBytes ?? MAX_ANALYSIS_BYTES_PER_FILE);
   const lines = limited.content.split(/\r?\n/u);
   const findings = [];
   const reasons = new Set();
-  if (limited.truncated) reasons.add('lines');
+  if (limited.truncated) reasons.add(limited.reason ?? 'lines');
   let evaluations = 0;
   let scannedCharacters = 0;
   let stopped = false;
