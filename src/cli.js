@@ -221,20 +221,25 @@ async function runScan(options, { writeBaselineFromFindings = false } = {}) {
     content: file.content
   }, { packs }));
 
+  if (writeBaselineFromFindings) {
+    if (!files.length || skipped.length) {
+      const detail = skipped.length ? `${skipped.length} item(s) were skipped` : 'no supported files were scanned';
+      process.stderr.write(`SkillGuard: cannot create a baseline from an incomplete scan (${detail}). Resolve all skipped items and retry.\n`);
+      return 2;
+    }
+    const doc = createBaselineDocument({ findings, reason: options.reason, version: VERSION });
+    const out = path.resolve(options.output ?? '.skillguard-baseline.json');
+    await writeBaseline(out, doc);
+    process.stdout.write(`SkillGuard: baseline created with ${doc.accepted.length} accepted finding(s): ${out}\n`);
+    return 0;
+  }
+
   let suppressed = [];
   if (options.baseline) {
     const baselineDoc = await loadBaseline(options.baseline);
     const applied = applyBaseline(findings, baselineDoc);
     findings = applied.active;
     suppressed = applied.suppressed;
-  }
-
-  if (writeBaselineFromFindings) {
-    const doc = createBaselineDocument({ findings, reason: options.reason, version: VERSION });
-    const out = path.resolve(options.output ?? '.skillguard-baseline.json');
-    await writeBaseline(out, doc);
-    process.stdout.write(`SkillGuard: baseline created with ${doc.accepted.length} accepted finding(s): ${out}\n`);
-    return 0;
   }
 
   const report = createReport({

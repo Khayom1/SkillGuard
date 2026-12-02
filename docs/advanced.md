@@ -57,7 +57,7 @@ Apply it on later scans:
 skillguard ./my-skill --baseline .skillguard-baseline.json
 ```
 
-Matching is exact on `ruleId + file + line + message`. Suppressed findings appear in the report under `suppressed` when using JSON.
+Matching is exact on the unambiguous JSON tuple `ruleId + file + line + message`. Suppressed findings appear in the report under `suppressed` when using JSON. Creating a new baseline requires at least one supported file and a complete scan; any skipped item makes the command fail without writing or replacing the output. An existing baseline is not applied when creating a new one.
 
 ## Custom rule packs
 

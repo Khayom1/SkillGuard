@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { readRegularFile, writeRegularFile } from './safe-fs.js';
 
 function findingKey(finding) {
-  return [finding.ruleId, finding.file, String(finding.line), finding.message].join('|');
+  return JSON.stringify([finding.ruleId, finding.file, String(finding.line), finding.message]);
 }
 
 function hashKey(key) {
