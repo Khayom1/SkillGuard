@@ -152,45 +152,69 @@ async function callTool(name, args = {}) {
   throw new Error('Unknown tool: ' + name);
 }
 async function handleMessage(message) {
-  if (!message || typeof message !== 'object') return;
-  const { id, method, params } = message;
-  try {
-    if (method === 'initialize') {
+  const isObject = Boolean(message && typeof message === 'object' && !Array.isArray(message));
+  const hasId = isObject && Object.hasOwn(message, 'id');
+  const id = hasId ? message.id : null;
+  const validId = !hasId || typeof id === 'string' || typeof id === 'number' || id === null;
+  const responseId = validId ? id : null;
+  if (
+    !isObject ||
+    message.jsonrpc !== '2.0' ||
+    typeof message.method !== 'string' ||
+    !validId
+  ) {
+    send({ jsonrpc: '2.0', id: responseId, error: { code: -32600, message: 'Invalid Request' } });
+    return;
+  }
+
+  const { method, params } = message;
+  if (method === 'initialize') {
+    if (!hasId) return;
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: '2024-11-05',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'skillguard', version: VERSION }
+      }
+    });
+    return;
+  }
+  if (method === 'notifications/initialized' || method === 'initialized') return;
+  if (method === 'tools/list') {
+    if (hasId) send({ jsonrpc: '2.0', id, result: toolList() });
+    return;
+  }
+  if (method === 'tools/call') {
+    if (!hasId) return;
+    if (!params || typeof params !== 'object' || Array.isArray(params) || typeof params.name !== 'string') {
+      send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params' } });
+      return;
+    }
+    try {
+      const result = await callTool(params.name, params.arguments ?? {});
+      send({ jsonrpc: '2.0', id, result });
+    } catch (error) {
       send({
         jsonrpc: '2.0',
         id,
         result: {
-          protocolVersion: '2024-11-05',
-          capabilities: { tools: {} },
-          serverInfo: { name: 'skillguard', version: VERSION }
+          content: [{ type: 'text', text: error.message }],
+          isError: true
         }
       });
-      return;
     }
-    if (method === 'notifications/initialized' || method === 'initialized') return;
-    if (method === 'tools/list') {
-      send({ jsonrpc: '2.0', id, result: toolList() });
-      return;
-    }
-    if (method === 'tools/call') {
-      const result = await callTool(params?.name, params?.arguments ?? {});
-      send({ jsonrpc: '2.0', id, result });
-      return;
-    }
-    if (method === 'ping') {
-      send({ jsonrpc: '2.0', id, result: {} });
-      return;
-    }
-    if (id !== undefined) {
-      send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
-    }
-  } catch (error) {
-    if (id !== undefined) {
-      send({ jsonrpc: '2.0', id, error: { code: -32000, message: error.message } });
-    }
+    return;
+  }
+  if (method === 'ping') {
+    if (hasId) send({ jsonrpc: '2.0', id, result: {} });
+    return;
+  }
+  if (hasId) {
+    send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found: ' + method } });
   }
 }
-
 async function main() {
   let buffer = Buffer.alloc(0);
   let messageQueue = Promise.resolve();
