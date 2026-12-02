@@ -1,3 +1,7 @@
+import { MAX_FILE_BYTES, limitUtf8Text } from './limits.js';
+
+export const MAX_FRONTMATTER_BYTES = MAX_FILE_BYTES;
+
 /** Lightweight frontmatter reader for the Agent Skills format.
  * It intentionally validates the fields SkillGuard relies on without pretending
  * to be a complete YAML parser.
@@ -56,7 +60,20 @@ function parseBlockScalarHeader(value) {
 }
 
 export function parseFrontmatter(content) {
-  const text = String(content ?? '').replace(/^\uFEFF/, '');
+  const limited = limitUtf8Text(content, MAX_FRONTMATTER_BYTES);
+  const text = limited.content.replace(/^\uFEFF/, '');
+  if (limited.truncated) {
+    const lineEnd = text.search(/\r?\n/u);
+    const firstLine = (lineEnd < 0 ? text : text.slice(0, lineEnd)).trim();
+    return {
+      found: firstLine === '---',
+      valid: false,
+      fields: {},
+      body: '',
+      errors: ['Frontmatter input exceeds ' + MAX_FRONTMATTER_BYTES + ' UTF-8 byte limit; parsing stopped.'],
+      truncated: true
+    };
+  }
   const lines = text.split(/\r?\n/);
   if (lines[0]?.trim() !== '---') {
     return { found: false, valid: false, fields: {}, body: text, errors: ['Frontmatter must start with --- on the first line.'] };

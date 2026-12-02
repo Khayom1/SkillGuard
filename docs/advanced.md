@@ -4,7 +4,7 @@ All advanced features remain **offline** and **never execute** scanned content.
 
 ## Bounded filesystem discovery
 
-Filesystem traversal uses asynchronous directory handles instead of materializing an unbounded directory listing. Entries are sorted only after a directory has been read completely within the configured budget, preserving deterministic processing for directories that fit. Directory entries, report paths, and integrity-manifest paths use locale-independent UTF-16 code-unit ordering so generated output does not vary with the host locale. Direct analyzer APIs also apply a 1 MiB UTF-8 input ceiling per file, matching filesystem collection; callers may lower it with `maxBytes` but cannot raise the hard maximum. Byte truncation is reported as `bytes` and keeps the analysis incomplete, including for a single very long line.
+Filesystem traversal uses asynchronous directory handles instead of materializing an unbounded directory listing. Entries are sorted only after a directory has been read completely within the configured budget, preserving deterministic processing for directories that fit. Directory entries, report paths, and integrity-manifest paths use locale-independent UTF-16 code-unit ordering so generated output does not vary with the host locale.
 
 - `--max-entries` defaults to `100000` directory entries across all filesystem roots in one CLI scan invocation
 - The configurable hard maximum is `1000000` entries
@@ -16,6 +16,10 @@ Filesystem traversal uses asynchronous directory handles instead of materializin
 - If a directory exceeds the remaining budget, its partial listing is discarded, the directory and remaining paths are reported as skipped, and the scan/lock operation remains incomplete
 
 Do not use `--allow-skipped` to treat an entry-limited scan as complete.
+
+## Public API input limits
+
+Filesystem collection and direct analyzer APIs share a 1 MiB UTF-8 input ceiling per file. Analyzer APIs may lower it with `maxBytes` but cannot raise the hard maximum. Byte truncation is reported as `bytes` and keeps analysis incomplete, including for a single very long line. The public `parseFrontmatter()` helper rejects oversized input before splitting it into lines and returns `truncated: true` without a partial body.
 
 ## Safe ZIP ingestion
 

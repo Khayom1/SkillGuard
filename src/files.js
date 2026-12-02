@@ -2,8 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { compareCodeUnits } from './order.js';
 import { readRegularFile } from './safe-fs.js';
+import { MAX_FILE_BYTES } from './limits.js';
+export { MAX_FILE_BYTES };
 
-export const MAX_FILE_BYTES = 1024 * 1024;
 export const MAX_DIRECTORY_ENTRIES = 100000;
 export const MAX_DIRECTORY_ENTRIES_LIMIT = 1000000;
 export const MAX_TOTAL_SCAN_BYTES = 128 * 1024 * 1024;

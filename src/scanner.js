@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { MAX_FILE_BYTES, limitUtf8Text } from './limits.js';
 import { compareCodeUnits } from './order.js';
 import { parseFrontmatter } from './frontmatter.js';
 import { RULES, SCORE_PENALTY } from './rules.js';
@@ -11,34 +12,22 @@ const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 export const DEFAULT_MAX_FINDINGS = 10_000;
 export const MAX_FINDINGS_LIMIT = 20_000;
 export const MAX_ANALYSIS_LINES_PER_FILE = 100_000;
-export const MAX_ANALYSIS_BYTES_PER_FILE = 1024 * 1024;
+export const MAX_ANALYSIS_BYTES_PER_FILE = MAX_FILE_BYTES;
 export const MAX_REPORT_SKIPPED_ITEMS = 1_000;
 
 export function limitAnalysisText(value, maxLines = MAX_ANALYSIS_LINES_PER_FILE, maxBytes = MAX_ANALYSIS_BYTES_PER_FILE) {
   if (!Number.isSafeInteger(maxLines) || maxLines < 1 || maxLines > MAX_ANALYSIS_LINES_PER_FILE) {
     throw new RangeError('maxLines must be a positive safe integer no greater than ' + MAX_ANALYSIS_LINES_PER_FILE + '.');
   }
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_ANALYSIS_BYTES_PER_FILE) {
-    throw new RangeError('maxBytes must be a positive safe integer no greater than ' + MAX_ANALYSIS_BYTES_PER_FILE + '.');
-  }
-  const text = String(value ?? '');
+  const byteLimited = limitUtf8Text(value, maxBytes);
+  const text = byteLimited.content;
   let lines = 1;
-  let bytes = 0;
-  let offset = 0;
-  while (offset < text.length) {
-    const codePoint = text.codePointAt(offset);
-    const characterLength = codePoint > 0xffff ? 2 : 1;
-    const characterBytes = codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
-    if (bytes + characterBytes > maxBytes) {
-      return { content: text.slice(0, offset), truncated: true, reason: 'bytes' };
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) === 10 && ++lines > maxLines) {
+      return { content: text.slice(0, index), truncated: true, reason: 'lines' };
     }
-    if (codePoint === 10 && ++lines > maxLines) {
-      return { content: text.slice(0, offset), truncated: true, reason: 'lines' };
-    }
-    bytes += characterBytes;
-    offset += characterLength;
   }
-  return { content: text, truncated: false, reason: null };
+  return { content: text, truncated: byteLimited.truncated, reason: byteLimited.truncated ? 'bytes' : null };
 }
 
 function createLineIndex(text) {

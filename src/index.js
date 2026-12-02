@@ -1,6 +1,6 @@
 export { analyzeFile, createReport, getRule, MAX_ANALYSIS_BYTES_PER_FILE } from './analyze.js';
 export { analyzeFile as analyzeFileCore } from './scanner.js';
-export { parseFrontmatter } from './frontmatter.js';
+export { parseFrontmatter, MAX_FRONTMATTER_BYTES } from './frontmatter.js';
 export { collectFiles, MAX_FILE_BYTES } from './files.js';
 export { formatText, toMarkdown, toSarif } from './reporters.js';
 export { RULES, SEVERITY_ORDER } from './rules.js';
