@@ -1,4 +1,4 @@
-import { analyzeFileDetailed as baseAnalyzeFileDetailed, createReport, getRule, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_BYTES_PER_FILE } from './scanner.js';
+import { analyzeFileDetailed as baseAnalyzeFileDetailed, createReport, getRule, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_LINES_PER_FILE, MAX_ANALYSIS_BYTES_PER_FILE } from './scanner.js';
 import { analyzeDataFlow } from './dataflow.js';
 import { applyRulePacksDetailed } from './packs.js';
 import { RULES } from './rules.js';
@@ -63,4 +63,4 @@ export function analyzeFile(input, options = {}) {
   return analyzeFileDetailed(input, options).findings;
 }
 
-export { createReport, getRule, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_BYTES_PER_FILE };
+export { createReport, getRule, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_LINES_PER_FILE, MAX_ANALYSIS_BYTES_PER_FILE };

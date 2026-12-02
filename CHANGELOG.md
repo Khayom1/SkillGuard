@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use locale-independent UTF-16 code-unit ordering for directory enumeration, finding paths, and integrity-lock entries to keep generated output reproducible across host locales.
 
 ### Security
-- Bound per-file and scan-wide findings (10,000 default; 20,000 hard maximum), per-file analysis lines (100,000), and direct analyzer/frontmatter input bytes (1 MiB per file), SG022 output, and custom-pack regex evaluation/character work. Truncation is explicit in JSON, text, Markdown, and SARIF; incomplete analysis exits 2 even with `--allow-skipped`, and baseline creation refuses truncated scans.
+- Bound per-file and scan-wide findings (10,000 default; 20,000 hard maximum), per-file analysis lines (100,000), direct analyzer/frontmatter input bytes (1 MiB UTF-8 per file), SG022 output, and custom-pack regex evaluation/character work; direct frontmatter parsing enforces the same line ceiling. Truncation is explicit in JSON, text, Markdown, and SARIF; incomplete analysis exits 2 even with `--allow-skipped`, and baseline creation refuses truncated scans.
 - Make Unicode line/paragraph separators, Arabic Letter Mark, soft hyphen, and deprecated bidi format controls visible in findings and report output.
 - Restrict local Git provenance reads to in-root gitdir targets and no-follow metadata files so untrusted .git pointers cannot read outside paths.
 - Refuse to create a baseline from an empty or incomplete scan, and use an unambiguous tuple key so delimiter-containing paths or messages cannot suppress unrelated findings.

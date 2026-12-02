@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { MAX_FILE_BYTES, limitUtf8Text } from './limits.js';
+import { MAX_FILE_BYTES, MAX_ANALYSIS_LINES_PER_FILE, limitUtf8Text } from './limits.js';
 import { compareCodeUnits } from './order.js';
 import { parseFrontmatter } from './frontmatter.js';
 import { RULES, SCORE_PENALTY } from './rules.js';
@@ -11,7 +11,6 @@ const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 
 export const DEFAULT_MAX_FINDINGS = 10_000;
 export const MAX_FINDINGS_LIMIT = 20_000;
-export const MAX_ANALYSIS_LINES_PER_FILE = 100_000;
 export const MAX_ANALYSIS_BYTES_PER_FILE = MAX_FILE_BYTES;
 export const MAX_REPORT_SKIPPED_ITEMS = 1_000;
 

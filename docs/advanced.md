@@ -19,7 +19,7 @@ Do not use `--allow-skipped` to treat an entry-limited scan as complete.
 
 ## Public API input limits
 
-Filesystem collection and direct analyzer APIs share a 1 MiB UTF-8 input ceiling per file. Analyzer APIs may lower it with `maxBytes` but cannot raise the hard maximum. Byte truncation is reported as `bytes` and keeps analysis incomplete, including for a single very long line. The public `parseFrontmatter()` helper rejects oversized input before splitting it into lines and returns `truncated: true` without a partial body.
+Filesystem collection, direct analyzer APIs, and the public frontmatter parser share a 1 MiB UTF-8 and 100,000-line input ceiling per file. Analyzer APIs may lower these limits with `maxBytes` and `maxLines` but cannot raise the hard maxima. Byte or line truncation is reported explicitly and keeps analysis incomplete, including for a single very long line. `parseFrontmatter()` rejects oversized input before splitting it into lines and returns `truncated: true` without a partial body.
 
 ## Safe ZIP ingestion
 

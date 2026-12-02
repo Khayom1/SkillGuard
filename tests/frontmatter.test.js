@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseFrontmatter, MAX_FRONTMATTER_BYTES } from '../src/frontmatter.js';
+import { parseFrontmatter, MAX_FRONTMATTER_BYTES, MAX_FRONTMATTER_LINES } from '../src/frontmatter.js';
+import { MAX_ANALYSIS_LINES_PER_FILE } from '../src/limits.js';
 import { MAX_FILE_BYTES } from '../src/files.js';
 
 test('strips trailing YAML comments after double-quoted scalars', () => {
@@ -58,7 +59,8 @@ description: literal#hash-without-comment-spacing
 
 test('rejects oversized direct frontmatter input before splitting it into lines', () => {
   assert.equal(MAX_FRONTMATTER_BYTES, MAX_FILE_BYTES);
-  const oversized = `---\\nname: oversized-skill\\ndescription: ${'x'.repeat(MAX_FRONTMATTER_BYTES)}\\n---\\n`;
+  const newline = String.fromCharCode(10);
+  const oversized = ['---', 'name: oversized-skill', `description: ${'x'.repeat(MAX_FRONTMATTER_BYTES)}`, '---', ''].join(newline);
   const result = parseFrontmatter(oversized);
   assert.equal(result.found, true);
   assert.equal(result.valid, false);
@@ -66,4 +68,17 @@ test('rejects oversized direct frontmatter input before splitting it into lines'
   assert.deepEqual(result.fields, {});
   assert.equal(result.body, '');
   assert.match(result.errors.join(' '), /exceeds 1048576 UTF-8 byte limit/u);
+});
+
+test('rejects frontmatter input with excessive line counts before splitting', () => {
+  assert.equal(MAX_FRONTMATTER_LINES, MAX_ANALYSIS_LINES_PER_FILE);
+  const newline = String.fromCharCode(10);
+  const manyLines = ['---', 'name: many-lines', 'description: valid'].join(newline) + newline.repeat(MAX_FRONTMATTER_LINES);
+  const result = parseFrontmatter(manyLines);
+  assert.equal(result.found, true);
+  assert.equal(result.valid, false);
+  assert.equal(result.truncated, true);
+  assert.deepEqual(result.fields, {});
+  assert.equal(result.body, '');
+  assert.match(result.errors.join(' '), /exceeds 100000 line limit/u);
 });

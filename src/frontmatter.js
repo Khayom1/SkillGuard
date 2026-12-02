@@ -1,6 +1,7 @@
-import { MAX_FILE_BYTES, limitUtf8Text } from './limits.js';
+import { MAX_FILE_BYTES, MAX_ANALYSIS_LINES_PER_FILE, limitUtf8Text } from './limits.js';
 
 export const MAX_FRONTMATTER_BYTES = MAX_FILE_BYTES;
+export const MAX_FRONTMATTER_LINES = MAX_ANALYSIS_LINES_PER_FILE;
 
 /** Lightweight frontmatter reader for the Agent Skills format.
  * It intentionally validates the fields SkillGuard relies on without pretending
@@ -62,9 +63,9 @@ function parseBlockScalarHeader(value) {
 export function parseFrontmatter(content) {
   const limited = limitUtf8Text(content, MAX_FRONTMATTER_BYTES);
   const text = limited.content.replace(/^\uFEFF/, '');
+  const lineEnd = text.indexOf('\n');
+  const firstLine = (lineEnd < 0 ? text : text.slice(0, lineEnd)).replace(/\r$/u, '').trim();
   if (limited.truncated) {
-    const lineEnd = text.search(/\r?\n/u);
-    const firstLine = (lineEnd < 0 ? text : text.slice(0, lineEnd)).trim();
     return {
       found: firstLine === '---',
       valid: false,
@@ -73,6 +74,19 @@ export function parseFrontmatter(content) {
       errors: ['Frontmatter input exceeds ' + MAX_FRONTMATTER_BYTES + ' UTF-8 byte limit; parsing stopped.'],
       truncated: true
     };
+  }
+  let lineCount = 1;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) === 10 && ++lineCount > MAX_FRONTMATTER_LINES) {
+      return {
+        found: firstLine === '---',
+        valid: false,
+        fields: {},
+        body: '',
+        errors: ['Frontmatter input exceeds ' + MAX_FRONTMATTER_LINES + ' line limit; parsing stopped.'],
+        truncated: true
+      };
+    }
   }
   const lines = text.split(/\r?\n/);
   if (lines[0]?.trim() !== '---') {
