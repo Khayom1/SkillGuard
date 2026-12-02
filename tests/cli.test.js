@@ -298,6 +298,45 @@ test('MCP stdio accepts legacy Content-Length input but responds with newline fr
   assert.deepEqual(response.result, {});
 });
 
+test('MCP rejects invalid JSON-RPC envelopes and primitive params', () => {
+  const invalidRequests = [
+    { id: 1, method: 'ping' },
+    { jsonrpc: '1.0', id: 2, method: 'ping' },
+    { jsonrpc: '2.0', id: 3, method: 'ping', params: 'not-structured' },
+    { jsonrpc: '2.0', id: 4, method: 'ping', params: null }
+  ];
+  for (const request of invalidRequests) {
+    const result = runMcp(request);
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    const response = parseMcpResponse(result);
+    assert.equal(response.error.code, -32600);
+    assert.equal(response.id, request.id ?? null);
+  }
+});
+
+test('MCP accepts structured array params for methods that do not use them', () => {
+  const result = runMcp({ jsonrpc: '2.0', id: 5, method: 'ping', params: [] });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const response = parseMcpResponse(result);
+  assert.deepEqual(response.result, {});
+});
+
+test('MCP rejects non-object tool arguments with JSON-RPC invalid params', () => {
+  const result = runMcp({
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'skillguard_scan', arguments: 'not-an-object' }
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const response = parseMcpResponse(result);
+  assert.equal(response.error.code, -32602);
+  assert.equal(response.id, 6);
+});
+
 test('MCP server rejects oversized Content-Length headers', () => {
   const frame = 'Content-Length: ' + String(Number.MAX_SAFE_INTEGER + 1) + '\r\n\r\n';
   const result = spawnSync(process.execPath, [cli, 'mcp'], {
