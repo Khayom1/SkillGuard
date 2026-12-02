@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from './version.js';
 import { analyzeFile, createReport } from './analyze.js';
-import { collectFiles, MAX_DIRECTORY_ENTRIES, MAX_DIRECTORY_ENTRIES_LIMIT } from './files.js';
+import { collectFiles, createCollectionBudget, MAX_DIRECTORY_ENTRIES, MAX_DIRECTORY_ENTRIES_LIMIT } from './files.js';
 import { formatText, toMarkdown, toSarif } from './reporters.js';
 import { SEVERITY_ORDER } from './rules.js';
 import { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
@@ -136,20 +136,34 @@ async function collectScanInputs(paths, options) {
   const files = [];
   const skipped = [];
   const roots = [];
+  const budget = createCollectionBudget(options);
   for (const input of paths.length ? paths : ['.']) {
     const absolute = path.resolve(input);
     roots.push(absolute);
     if (absolute.toLowerCase().endsWith('.zip')) {
+      const remainingFiles = budget.maxFiles - budget.filesVisited;
+      if (remainingFiles <= 0) {
+        skipped.push({ file: absolute, reason: 'File limit (' + budget.maxFiles + ') reached; ZIP archive was not scanned.' });
+        continue;
+      }
       const zip = await readZipTextMembers(absolute, {
         maxUncompressedFile: options.maxFileBytes
       });
-      for (const member of zip.members) {
-        files.push({ filePath: `${path.basename(absolute)}/${member.filePath}`, content: member.content });
+      const acceptedMembers = zip.members.slice(0, remainingFiles);
+      for (const member of acceptedMembers) {
+        files.push({ filePath: path.basename(absolute) + '/' + member.filePath, content: member.content });
       }
-      skipped.push(...zip.skipped.map((item) => ({ file: `${path.basename(absolute)}/${item.file}`, reason: item.reason })));
+      budget.filesVisited += acceptedMembers.length;
+      if (acceptedMembers.length < zip.members.length) {
+        skipped.push({
+          file: absolute,
+          reason: 'File limit (' + budget.maxFiles + ') reached; ' + (zip.members.length - acceptedMembers.length) + ' ZIP member(s) were not scanned.'
+        });
+      }
+      skipped.push(...zip.skipped.map((item) => ({ file: path.basename(absolute) + '/' + item.file, reason: item.reason })));
       continue;
     }
-    const collected = await collectFiles([absolute], options);
+    const collected = await collectFiles([absolute], { ...options, budget });
     files.push(...collected.files);
     skipped.push(...collected.skipped);
   }

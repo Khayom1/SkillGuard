@@ -6,6 +6,52 @@ export const MAX_FILE_BYTES = 1024 * 1024;
 export const MAX_DIRECTORY_ENTRIES = 100000;
 export const MAX_DIRECTORY_ENTRIES_LIMIT = 1000000;
 export const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', 'dist', 'build', '.next', '.cache']);
+
+export function createCollectionBudget(options = {}) {
+  const maxFiles = Number.isInteger(options.maxFiles) ? options.maxFiles : 5000;
+  const maxDirectories = Number.isInteger(options.maxDirectories) ? options.maxDirectories : 10000;
+  const maxEntries = options.maxEntries ?? MAX_DIRECTORY_ENTRIES;
+  if (
+    maxFiles < 1 ||
+    maxDirectories < 1 ||
+    !Number.isSafeInteger(maxEntries) ||
+    maxEntries < 1 ||
+    maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT
+  ) {
+    throw new Error('File, directory, and entry limits must be positive integers; maxEntries cannot exceed ' + MAX_DIRECTORY_ENTRIES_LIMIT + '.');
+  }
+  return {
+    maxFiles,
+    filesVisited: 0,
+    maxDirectories,
+    directoriesVisited: 0,
+    directoriesSeen: new Set(),
+    maxEntries,
+    entriesVisited: 0,
+    entriesExhausted: false
+  };
+}
+
+function isCollectionBudget(budget, expected) {
+  return Boolean(
+    budget &&
+    budget.maxFiles === expected.maxFiles &&
+    budget.maxDirectories === expected.maxDirectories &&
+    budget.maxEntries === expected.maxEntries &&
+    Number.isSafeInteger(budget.filesVisited) &&
+    budget.filesVisited >= 0 &&
+    budget.filesVisited <= budget.maxFiles &&
+    Number.isSafeInteger(budget.directoriesVisited) &&
+    budget.directoriesVisited >= 0 &&
+    budget.directoriesVisited <= budget.maxDirectories &&
+    budget.directoriesSeen instanceof Set &&
+    budget.directoriesSeen.size === budget.directoriesVisited &&
+    Number.isSafeInteger(budget.entriesVisited) &&
+    budget.entriesVisited >= 0 &&
+    budget.entriesVisited <= budget.maxEntries &&
+    typeof budget.entriesExhausted === 'boolean'
+  );
+}
 const TEXT_EXTENSIONS = new Set(['.md', '.mdx', '.txt', '.json', '.jsonc', '.json5', '.yml', '.yaml', '.toml', '.ini', '.cfg', '.conf', '.properties', '.env', '.sh', '.bash', '.zsh', '.fish', '.ps1', '.psm1', '.psd1', '.bat', '.cmd', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.vue', '.svelte', '.py', '.rb', '.pl', '.php', '.go', '.rs', '.java', '.kt', '.scala', '.lua', '.r', '.ex', '.exs', '.swift', '.dart', '.c', '.h', '.cc', '.cpp', '.cs', '.sql', '.tf', '.tfvars', '.hcl', '.kts', '.gradle', '.mdc', '.pem', '.key', '.crt', '.cer', '.html', '.xml', '.svg', '.css', '.scss', '.less', '.ipynb']);
 const TEXT_FILENAMES = new Set([
   '.env', '.npmrc', '.pypirc', '.netrc', '.bashrc', '.zshrc', '.profile', '.envrc', '.pgpass', '.my.cnf', '.secrets',
@@ -44,47 +90,57 @@ async function isSafeDirectory(directory, limits, skipped) {
   }
 }
 
-async function readDirectoryEntries(directory, limits, skipped) {
-  if (limits.entryBudget.exhausted) return null;
+async function readDirectoryEntries(directory, budget, skipped) {
+  if (budget.entriesExhausted) return null;
   const entries = [];
   try {
     const handle = await fs.opendir(directory);
     for await (const entry of handle) {
-      if (limits.entryBudget.visited >= limits.entryBudget.maxEntries) {
-        limits.entryBudget.exhausted = true;
+      if (budget.entriesVisited >= budget.maxEntries) {
+        budget.entriesExhausted = true;
         skipped.push({
           file: directory,
-          reason: `Directory entry limit (${limits.entryBudget.maxEntries}) reached; this directory and remaining paths were not scanned.`
+          reason: 'Directory entry limit (' + budget.maxEntries + ') reached; this directory and remaining filesystem paths were not scanned.'
         });
         return null;
       }
-      limits.entryBudget.visited += 1;
+      budget.entriesVisited += 1;
       entries.push(entry);
     }
   } catch (error) {
-    skipped.push({ file: directory, reason: `Cannot read directory: ${error.message}` });
+    skipped.push({ file: directory, reason: 'Cannot read directory: ' + error.message });
     return null;
   }
   entries.sort((a, b) => a.name.localeCompare(b.name));
   return entries;
 }
 
-async function walk(directory, found, skipped, maxFiles, mode = 'text', limits = { maxDirectories: 10000, maxDepth: 40, visited: 0, entryBudget: { maxEntries: MAX_DIRECTORY_ENTRIES, visited: 0, exhausted: false } }, depth = 0) {
-  if (limits.entryBudget.exhausted) return;
-  if (depth > limits.maxDepth) { skipped.push({ file: directory, reason: `Directory depth limit (${limits.maxDepth}) reached.` }); return; }
-  limits.visited += 1;
-  if (limits.visited > limits.maxDirectories) { skipped.push({ file: directory, reason: `Directory limit (${limits.maxDirectories}) reached.` }); return; }
-  if (found.length >= maxFiles) {
-    skipped.push({ file: directory, reason: `File limit (${maxFiles}) reached; directory was not scanned.` });
+async function walk(directory, found, skipped, mode, limits, depth = 0) {
+  const { budget } = limits;
+  if (budget.entriesExhausted) return;
+  if (depth > limits.maxDepth) {
+    skipped.push({ file: directory, reason: 'Directory depth limit (' + limits.maxDepth + ') reached.' });
+    return;
+  }
+  if (!budget.directoriesSeen.has(directory)) {
+    if (budget.directoriesVisited >= budget.maxDirectories) {
+      skipped.push({ file: directory, reason: 'Directory limit (' + budget.maxDirectories + ') reached.' });
+      return;
+    }
+    budget.directoriesSeen.add(directory);
+    budget.directoriesVisited += 1;
+  }
+  if (budget.filesVisited >= budget.maxFiles) {
+    skipped.push({ file: directory, reason: 'File limit (' + budget.maxFiles + ') reached; directory was not scanned.' });
     return;
   }
   if (!(await isSafeDirectory(directory, limits, skipped))) return;
-  const entries = await readDirectoryEntries(directory, limits, skipped);
+  const entries = await readDirectoryEntries(directory, budget, skipped);
   if (!entries) return;
   for (const entry of entries) {
-    if (limits.entryBudget.exhausted) return;
-    if (found.length >= maxFiles) {
-      skipped.push({ file: directory, reason: `File limit (${maxFiles}) reached.` });
+    if (budget.entriesExhausted) return;
+    if (budget.filesVisited >= budget.maxFiles) {
+      skipped.push({ file: directory, reason: 'File limit (' + budget.maxFiles + ') reached.' });
       return;
     }
     const absolute = path.join(directory, entry.name);
@@ -92,32 +148,47 @@ async function walk(directory, found, skipped, maxFiles, mode = 'text', limits =
       skipped.push({ file: absolute, reason: 'Symbolic link was not followed.' });
     } else if (entry.isDirectory()) {
       const excluded = mode === 'all' ? entry.name === '.git' : SKIP_DIRS.has(entry.name);
-      if (!excluded) await walk(absolute, found, skipped, maxFiles, mode, limits, depth + 1);
+      if (!excluded) await walk(absolute, found, skipped, mode, limits, depth + 1);
       else if (mode !== 'all' && entry.name !== '.git') {
         skipped.push({ file: absolute, reason: 'Directory excluded by scan policy; inspect it separately if it contains executable skill content.' });
       }
     } else if (entry.isFile() && (mode === 'all' || isSupportedTextFile(entry.name))) {
       found.push(absolute);
+      budget.filesVisited += 1;
     } else if (entry.isFile() && mode !== 'all') {
       skipped.push({ file: absolute, reason: 'Unsupported file type; text analysis did not inspect this file.' });
     }
   }
 }
 
-async function findSkillDirectories(directory, found, skipped, limits = { maxDirectories: 10000, maxDepth: 40, visited: 0, entryBudget: { maxEntries: MAX_DIRECTORY_ENTRIES, visited: 0, exhausted: false } }, depth = 0) {
-  if (limits.entryBudget.exhausted) return;
-  if (depth > limits.maxDepth) { skipped.push({ file: directory, reason: `Directory depth limit (${limits.maxDepth}) reached.` }); return; }
-  limits.visited += 1;
-  if (limits.visited > limits.maxDirectories) { skipped.push({ file: directory, reason: `Directory limit (${limits.maxDirectories}) reached.` }); return; }
+async function findSkillDirectories(directory, found, skipped, limits, depth = 0) {
+  const { budget } = limits;
+  if (budget.entriesExhausted) return;
+  if (budget.filesVisited >= budget.maxFiles) {
+    skipped.push({ file: directory, reason: 'File limit (' + budget.maxFiles + ') reached; skill discovery stopped.' });
+    return;
+  }
+  if (depth > limits.maxDepth) {
+    skipped.push({ file: directory, reason: 'Directory depth limit (' + limits.maxDepth + ') reached.' });
+    return;
+  }
+  if (!budget.directoriesSeen.has(directory)) {
+    if (budget.directoriesVisited >= budget.maxDirectories) {
+      skipped.push({ file: directory, reason: 'Directory limit (' + budget.maxDirectories + ') reached.' });
+      return;
+    }
+    budget.directoriesSeen.add(directory);
+    budget.directoriesVisited += 1;
+  }
   if (!(await isSafeDirectory(directory, limits, skipped))) return;
-  const entries = await readDirectoryEntries(directory, limits, skipped);
+  const entries = await readDirectoryEntries(directory, budget, skipped);
   if (!entries) return;
   if (entries.some((entry) => entry.isFile() && entry.name.toLowerCase() === 'skill.md')) {
     found.push(directory);
     return;
   }
   for (const entry of entries) {
-    if (limits.entryBudget.exhausted) return;
+    if (budget.entriesExhausted || budget.filesVisited >= budget.maxFiles) return;
     const absolute = path.join(directory, entry.name);
     if (entry.isSymbolicLink()) {
       skipped.push({ file: absolute, reason: 'Symbolic link was not followed.' });
@@ -130,15 +201,27 @@ async function findSkillDirectories(directory, found, skipped, limits = { maxDir
 }
 
 export async function collectFiles(inputPaths, options = {}) {
-  const maxFiles = Number.isInteger(options.maxFiles) ? options.maxFiles : 5000;
-  const maxDirectories = Number.isInteger(options.maxDirectories) ? options.maxDirectories : 10000;
+  const maxFiles = Number.isInteger(options.maxFiles) ? options.maxFiles : options.budget?.maxFiles ?? 5000;
+  const maxDirectories = Number.isInteger(options.maxDirectories) ? options.maxDirectories : options.budget?.maxDirectories ?? 10000;
   const maxDepth = Number.isInteger(options.maxDepth) ? options.maxDepth : 40;
   const maxFileBytes = options.maxFileBytes ?? MAX_FILE_BYTES;
-  const maxEntries = options.maxEntries ?? MAX_DIRECTORY_ENTRIES;
-  if (maxFiles < 1 || maxDirectories < 1 || maxDepth < 0 || !Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1 || !Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT) {
-    throw new Error(`File, directory, and entry limits must be positive integers; maxEntries cannot exceed ${MAX_DIRECTORY_ENTRIES_LIMIT}.`);
+  const maxEntries = options.maxEntries ?? options.budget?.maxEntries ?? MAX_DIRECTORY_ENTRIES;
+  if (
+    maxFiles < 1 ||
+    maxDirectories < 1 ||
+    maxDepth < 0 ||
+    !Number.isSafeInteger(maxFileBytes) ||
+    maxFileBytes < 1 ||
+    !Number.isSafeInteger(maxEntries) ||
+    maxEntries < 1 ||
+    maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT
+  ) {
+    throw new Error('File, directory, and entry limits must be positive integers; maxEntries cannot exceed ' + MAX_DIRECTORY_ENTRIES_LIMIT + '.');
   }
-  const entryBudget = { maxEntries, visited: 0, exhausted: false };
+  const budget = options.budget ?? createCollectionBudget({ maxFiles, maxDirectories, maxEntries });
+  if (!isCollectionBudget(budget, { maxFiles, maxDirectories, maxEntries })) {
+    throw new Error('Invalid shared filesystem collection budget.');
+  }
   const found = [];
   const skipped = [];
   const roots = [];
@@ -161,35 +244,42 @@ export async function collectFiles(inputPaths, options = {}) {
     roots.push(absolute);
     rootBoundaries.push({ inputPath: absolute, boundaryRoot });
     if (stat.isFile()) {
-      if (found.length >= maxFiles) {
-        skipped.push({ file: input, reason: `File limit (${maxFiles}) reached.` });
+      if (budget.filesVisited >= budget.maxFiles) {
+        skipped.push({ file: input, reason: 'File limit (' + budget.maxFiles + ') reached.' });
         continue;
       }
       if (isSupportedTextFile(path.basename(absolute))) {
         found.push(absolute);
+        budget.filesVisited += 1;
       } else {
         skipped.push({ file: absolute, reason: 'Unsupported file type; text analysis did not inspect this file.' });
       }
       continue;
     }
     if (!stat.isDirectory()) continue;
-    if (entryBudget.exhausted) {
-      skipped.push({ file: absolute, reason: `Directory entry limit (${maxEntries}) reached; path was not scanned.` });
+    if (budget.entriesExhausted) {
+      skipped.push({ file: absolute, reason: 'Directory entry limit (' + budget.maxEntries + ') reached; path was not scanned.' });
+      continue;
+    }
+    if (budget.filesVisited >= budget.maxFiles) {
+      skipped.push({ file: absolute, reason: 'File limit (' + budget.maxFiles + ') reached; path was not scanned.' });
       continue;
     }
 
+    const limits = { maxDepth, boundaryRoot, budget };
     const rootSkill = path.join(absolute, 'SKILL.md');
     if (await exists(rootSkill)) {
-      await walk(absolute, found, skipped, maxFiles, 'text', { maxDirectories, maxDepth, visited: 0, boundaryRoot, entryBudget });
+      await walk(absolute, found, skipped, 'text', limits);
     } else {
       const skillDirectories = [];
-      await findSkillDirectories(absolute, skillDirectories, skipped, { maxDirectories, maxDepth, visited: 0, boundaryRoot, entryBudget });
+      await findSkillDirectories(absolute, skillDirectories, skipped, limits);
       if (skillDirectories.length) {
-        const walkLimits = { maxDirectories, maxDepth, visited: 0, boundaryRoot, entryBudget };
-        for (const skillDirectory of skillDirectories) await walk(skillDirectory, found, skipped, maxFiles, 'text', walkLimits);
+        for (const skillDirectory of skillDirectories) {
+          await walk(skillDirectory, found, skipped, 'text', limits);
+        }
       } else {
         // Useful fallback for explicitly supplied folders that are not Agent Skills bundles.
-        await walk(absolute, found, skipped, maxFiles, 'text', { maxDirectories, maxDepth, visited: 0, boundaryRoot, entryBudget });
+        await walk(absolute, found, skipped, 'text', limits);
       }
     }
   }
@@ -201,12 +291,12 @@ export async function collectFiles(inputPaths, options = {}) {
       const boundary = rootBoundaries
         .filter((item) => {
           const relative = path.relative(item.inputPath, filePath);
-          return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+          return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
         })
         .sort((a, b) => b.inputPath.length - a.inputPath.length)[0];
       const result = await readRegularFile(filePath, { maxBytes: maxFileBytes, allowedRoot: boundary?.boundaryRoot });
       if (result.oversized) {
-        skipped.push({ file: filePath, reason: `File exceeds ${maxFileBytes} bytes.` });
+        skipped.push({ file: filePath, reason: 'File exceeds ' + maxFileBytes + ' bytes.' });
         continue;
       }
       const content = result.bytes.toString('utf8');
@@ -216,15 +306,42 @@ export async function collectFiles(inputPaths, options = {}) {
       }
       files.push({ filePath, content });
     } catch (error) {
-      skipped.push({ file: filePath, reason: `Cannot safely read file: ${error.message}` });
+      skipped.push({ file: filePath, reason: 'Cannot safely read file: ' + error.message });
     }
   }
 
-  const uniqueSkipped = [...new Map(skipped.map((item) => [`${item.file}:${item.reason}`, item])).values()];
+  const uniqueSkipped = [...new Map(skipped.map((item) => [item.file + ':' + item.reason, item])).values()];
   return { files, skipped: uniqueSkipped, roots };
 }
 
 export async function collectBundlePaths(root, options = {}) {
+  const budget = createCollectionBudget({
+    maxFiles: options.maxFiles ?? 10000,
+    maxDirectories: options.maxDirectories ?? 10000,
+    maxEntries: options.maxEntries ?? MAX_DIRECTORY_ENTRIES
+  });
+  const absolute = path.resolve(root);
+  const stat = await fs.lstat(absolute);
+  if (stat.isSymbolicLink()) throw new Error('Refusing to create an integrity lock through a symbolic link.');
+  const directory = stat.isDirectory() ? absolute : path.dirname(absolute);
+  const boundaryRoot = stat.isDirectory()
+    ? await fs.realpath(absolute)
+    : await fs.realpath(path.dirname(absolute));
+  const files = [];
+  const skipped = [];
+  if (stat.isFile()) {
+    files.push(absolute);
+    budget.filesVisited += 1;
+  } else {
+    await walk(directory, files, skipped, 'all', {
+      maxDepth: options.maxDepth ?? 40,
+      boundaryRoot,
+      budget
+    });
+  }
+  return { root: directory, boundaryRoot, files, skipped };
+}
+
   const maxEntries = options.maxEntries ?? MAX_DIRECTORY_ENTRIES;
   if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT) {
     throw new Error(`maxEntries must be a positive safe integer no greater than ${MAX_DIRECTORY_ENTRIES_LIMIT}.`);

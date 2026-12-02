@@ -121,3 +121,34 @@ test('CLI refuses symbolic-link integrity lock inputs', async (t) => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /symbolic link/i);
 });
+
+
+test('CLI shares file, directory, and entry budgets across positional scan paths', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-cli-shared-budget-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const first = path.join(temp, 'first');
+  const second = path.join(temp, 'second');
+  for (const directory of [first, second]) {
+    await fs.mkdir(directory);
+    await fs.writeFile(path.join(directory, 'SKILL.md'), '---\\nname: shared-budget\\ndescription: Shared budget test.\\n---\\n');
+    await fs.writeFile(path.join(directory, 'reference.md'), '# reference');
+  }
+
+  const fileLimited = run([first, second, '--format', 'json', '--fail-on', 'none', '--max-files', '1']);
+  assert.equal(fileLimited.status, 2, fileLimited.stderr);
+  const fileReport = JSON.parse(fileLimited.stdout);
+  assert.equal(fileReport.summary.filesScanned, 1);
+  assert.equal(fileReport.summary.complete, false);
+
+  const directoryLimited = run([first, second, '--format', 'json', '--fail-on', 'none', '--max-directories', '1']);
+  assert.equal(directoryLimited.status, 2, directoryLimited.stderr);
+  const directoryReport = JSON.parse(directoryLimited.stdout);
+  assert.equal(directoryReport.summary.filesScanned, 2);
+  assert.equal(directoryReport.summary.complete, false);
+
+  const entriesLimited = run([first, second, '--format', 'json', '--fail-on', 'none', '--max-entries', '2']);
+  assert.equal(entriesLimited.status, 2, entriesLimited.stderr);
+  const entriesReport = JSON.parse(entriesLimited.stdout);
+  assert.equal(entriesReport.summary.filesScanned, 2);
+  assert.equal(entriesReport.summary.complete, false);
+});

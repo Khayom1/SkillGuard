@@ -6,9 +6,11 @@ All advanced features remain **offline** and **never execute** scanned content.
 
 Filesystem traversal uses asynchronous directory handles instead of materializing an unbounded directory listing. Entries are sorted only after a directory has been read completely within the configured budget, preserving deterministic processing for directories that fit.
 
-- `--max-entries` defaults to `100000` directory entries per filesystem collection operation
+- `--max-entries` defaults to `100000` directory entries across all filesystem roots in one CLI scan invocation
 - The configurable hard maximum is `1000000` entries
-- The limit applies to normal scans and integrity lock creation/verification; ZIP archives use their separate archive-member limits
+- `--max-files` and `--max-directories` are also shared across positional scan paths; supported ZIP text members consume the shared `--max-files` budget
+- `--max-depth` applies independently to each filesystem root; ZIP archives retain their separate per-archive member and byte limits
+- The limits apply to normal scans and integrity lock creation/verification
 - If a directory exceeds the remaining budget, its partial listing is discarded, the directory and remaining paths are reported as skipped, and the scan/lock operation remains incomplete
 
 Do not use `--allow-skipped` to treat an entry-limited scan as complete.
