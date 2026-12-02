@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Skip ZIP member paths that are ambiguous on Windows, including trailing dots/spaces, reserved device basenames, Win32-forbidden characters, and alternate data stream colons.
 
 ### Fixes
+- Restore the SG022 data-flow analyzer's shared budget imports so CLI, MCP, and public data-flow calls do not fail at runtime.
 - Emit newline-delimited JSON-RPC responses on MCP stdio as required by the protocol; retain Content-Length-framed input only as a compatibility extension, cap outgoing responses, and respect stdout backpressure.
 - Reject malformed JSON-RPC parameter shapes and non-object MCP tool arguments with protocol-level invalid-params responses.
 - Accept valid YAML block-scalar indentation/chomping indicators and preserve indented `---` content inside frontmatter descriptions.
