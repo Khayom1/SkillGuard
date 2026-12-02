@@ -125,6 +125,8 @@ skillguard ./skills --format json --output report.json
 skillguard ./skills --format sarif --output skillguard.sarif
 ```
 
+Output paths are checked against scan inputs. A report or baseline cannot replace a scanned file, custom rule pack, baseline input, or integrity lock; use a separate destination. The lock command reserves `.skillguard.lock.json` for its own output.
+
 Integrity pin and verification:
 
 ```bash

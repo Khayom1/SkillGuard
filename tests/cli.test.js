@@ -451,3 +451,107 @@ test('baseline creation includes findings even when an older baseline is supplie
   const created = JSON.parse(await fs.readFile(output, 'utf8'));
   assert.equal(created.accepted.length, findings.length);
 });
+
+test('CLI refuses to overwrite a scanned file with its report', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-output-input-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const input = path.join(temp, 'skill.md');
+  const original = '---\nname: demo\ndescription: Demo skill.\n---\n\nRead this file.';
+  await fs.writeFile(input, original);
+
+  const result = run([input, '--format', 'json', '--fail-on', 'none', '--output', input]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /Refusing to overwrite input path/i);
+  assert.equal(await fs.readFile(input, 'utf8'), original);
+});
+
+test('CLI refuses to overwrite a baseline input with a scan report', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-output-baseline-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const skill = path.join(temp, 'skill');
+  await fs.mkdir(skill);
+  await fs.writeFile(path.join(skill, 'SKILL.md'), '---\nname: demo\ndescription: Demo skill.\n---\n');
+  const baseline = path.join(temp, 'baseline.json');
+  const original = JSON.stringify(createBaselineDocument({ findings: [] }));
+  await fs.writeFile(baseline, original);
+
+  const result = run([skill, '--baseline', baseline, '--output', baseline, '--format', 'json', '--fail-on', 'none']);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /Refusing to overwrite input path/i);
+  assert.equal(await fs.readFile(baseline, 'utf8'), original);
+});
+
+test('baseline creation refuses to replace the skill manifest', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-baseline-manifest-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const skill = path.join(temp, 'skill');
+  await fs.mkdir(skill);
+  const manifest = path.join(skill, 'SKILL.md');
+  const original = '---\nname: demo\ndescription: Demo skill.\n---\n';
+  await fs.writeFile(manifest, original);
+
+  const result = run(['baseline', 'create', skill, '--output', manifest]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /Refusing to overwrite input path/i);
+  assert.equal(await fs.readFile(manifest, 'utf8'), original);
+});
+
+test('lock refuses to replace a skill manifest and can refresh its reserved lock file', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-lock-output-input-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const skill = path.join(temp, 'skill');
+  await fs.mkdir(skill);
+  const manifest = path.join(skill, 'SKILL.md');
+  const original = '---\nname: demo\ndescription: Demo skill.\n---\n';
+  await fs.writeFile(manifest, original);
+
+  const refused = run(['lock', skill, '--output', manifest]);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /Refusing to overwrite input path/i);
+  assert.equal(await fs.readFile(manifest, 'utf8'), original);
+
+  const first = run(['lock', skill]);
+  assert.equal(first.status, 0, first.stderr);
+  const second = run(['lock', skill]);
+  assert.equal(second.status, 0, second.stderr);
+});
+
+test('verify refuses to overwrite the integrity lock it just read', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-verify-output-input-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const skill = path.join(temp, 'skill');
+  await fs.mkdir(skill);
+  await fs.writeFile(path.join(skill, 'SKILL.md'), '---\nname: demo\ndescription: Demo skill.\n---\n');
+  const locked = run(['lock', skill]);
+  assert.equal(locked.status, 0, locked.stderr);
+  const lockPath = path.join(skill, '.skillguard.lock.json');
+  const original = await fs.readFile(lockPath, 'utf8');
+
+  const result = run(['verify', skill, '--output', lockPath]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /Refusing to overwrite input path/i);
+  assert.equal(await fs.readFile(lockPath, 'utf8'), original);
+});
+
+test('MCP lock refuses to replace SKILL.md', async (t) => {
+  const temp = await fs.mkdtemp(path.join(root, '.skillguard-mcp-manifest-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const skill = path.join(temp, 'skill');
+  await fs.mkdir(skill);
+  const manifest = path.join(skill, 'SKILL.md');
+  const original = '---\nname: demo\ndescription: Demo skill.\n---\n';
+  await fs.writeFile(manifest, original);
+
+  const result = runMcp({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: { name: 'skillguard_lock', arguments: { path: skill, output: manifest } }
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const response = parseMcpResponse(result);
+  assert.equal(response.result.isError, true);
+  assert.match(response.result.content[0].text, /Refusing to overwrite input path/i);
+  assert.equal(await fs.readFile(manifest, 'utf8'), original);
+});

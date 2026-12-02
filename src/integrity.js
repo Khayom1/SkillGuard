@@ -2,14 +2,49 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { compareCodeUnits } from './order.js';
 import { collectBundlePaths } from './files.js';
-import { readRegularFile } from './safe-fs.js';
+import { assertOutputDoesNotAliasInputs, readRegularFile } from './safe-fs.js';
 import { VERSION } from './version.js';
 
 const LOCK_VERSION = 1;
 const DEFAULT_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 
+async function isExistingSkillGuardLock(filePath) {
+  try {
+    const read = await readRegularFile(filePath, { maxBytes: 16 * 1024 * 1024 });
+    if (read.oversized) return false;
+    const document = JSON.parse(read.bytes.toString('utf8'));
+    return document?.schemaVersion === LOCK_VERSION &&
+      document?.tool?.name === 'SkillGuard' &&
+      Array.isArray(document.files);
+  } catch {
+    return false;
+  }
+}
+
 export async function createIntegrityLock(rootPath, options = {}) {
   const { root, boundaryRoot, files, skipped } = await collectBundlePaths(rootPath, options);
+  if (options.outputPath) {
+    const outputPath = path.resolve(options.outputPath);
+    const relativeOutput = path.relative(root, outputPath);
+    const firstComponent = relativeOutput.split(path.sep)[0];
+    if (firstComponent.toLowerCase() === '.git') {
+      throw new Error('Refusing to write an integrity lock inside Git metadata.');
+    }
+    const matchingInput = files.find((filePath) => path.resolve(filePath) === outputPath);
+    let mayReplaceExistingLock = false;
+    if (matchingInput) {
+      if (path.basename(outputPath).toLowerCase() === 'skill.md') {
+        await assertOutputDoesNotAliasInputs(outputPath, [matchingInput]);
+      }
+      mayReplaceExistingLock = outputPath === path.resolve(path.join(root, '.skillguard.lock.json')) ||
+        await isExistingSkillGuardLock(outputPath);
+      if (!mayReplaceExistingLock) await assertOutputDoesNotAliasInputs(outputPath, [matchingInput]);
+    }
+    const protectedFiles = matchingInput && mayReplaceExistingLock
+      ? files.filter((filePath) => path.resolve(filePath) !== outputPath)
+      : files;
+    await assertOutputDoesNotAliasInputs(outputPath, protectedFiles);
+  }
   const excluded = new Set((options.exclude ?? []).map((item) => path.resolve(item)));
   const entries = [];
   const maxTotalBytes = options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES;

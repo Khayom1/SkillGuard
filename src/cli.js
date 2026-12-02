@@ -25,7 +25,7 @@ USAGE
 
 SCAN OPTIONS
   --format <text|json|sarif|markdown>  Output format (default: text)
-  --output <file>             Write the report to a file instead of stdout
+  --output <file>             Write the report to a file instead of stdout (must not replace an input)
   --fail-on <level>           Exit 1 at/above: critical|high|medium|low|none (default: high)
   --max-files <number>        Maximum files to inspect (default: 5000)
   --max-file-bytes <number>   Skip larger text files (default: 1048576)
@@ -131,9 +131,14 @@ function parseArgs(argv) {
   return result;
 }
 
-async function writeOutput(outputPath, rendered) {
-  if (outputPath) await writeRegularFile(path.resolve(outputPath), `${rendered}\n`, { encoding: 'utf8' });
-  else process.stdout.write(`${rendered}\n`);
+async function writeOutput(outputPath, rendered, options = {}) {
+  if (outputPath) {
+    await writeRegularFile(path.resolve(outputPath), `${rendered}\n`, {
+      encoding: 'utf8',
+      inputPaths: options.inputPaths ?? [],
+      rejectWithinDirectories: options.rejectWithinDirectories === true
+    });
+  } else process.stdout.write(`${rendered}\n`);
 }
 
 async function collectScanInputs(paths, options) {
@@ -216,6 +221,13 @@ async function loadPacks(packPaths) {
 async function runScan(options, { writeBaselineFromFindings = false } = {}) {
   const packs = await loadPacks(options.packs);
   const { files, skipped, roots } = await collectScanInputs(options.paths, options);
+  const inputPaths = [
+    ...roots,
+    ...files.map((file) => file.filePath),
+    ...skipped.map((item) => item.file),
+    ...options.packs,
+    ...(options.baseline ? [options.baseline] : [])
+  ];
   let findings = files.flatMap((file) => analyzeFile({
     filePath: path.relative(process.cwd(), file.filePath),
     content: file.content
@@ -229,7 +241,7 @@ async function runScan(options, { writeBaselineFromFindings = false } = {}) {
     }
     const doc = createBaselineDocument({ findings, reason: options.reason, version: VERSION });
     const out = path.resolve(options.output ?? '.skillguard-baseline.json');
-    await writeBaseline(out, doc);
+    await writeBaseline(out, doc, { inputPaths });
     process.stdout.write(`SkillGuard: baseline created with ${doc.accepted.length} accepted finding(s): ${out}\n`);
     return 0;
   }
@@ -260,7 +272,7 @@ async function runScan(options, { writeBaselineFromFindings = false } = {}) {
       : options.format === 'markdown'
         ? toMarkdown(report)
         : formatText(report, { color: options.color });
-  await writeOutput(options.output, rendered);
+  await writeOutput(options.output, rendered, { inputPaths });
   if (!files.length) {
     process.stderr.write('SkillGuard: no supported files could be scanned. Check the path and skipped-file details.\n');
     return 2;
@@ -283,7 +295,8 @@ async function runLock(options) {
     maxDirectories: options.maxDirectories,
     maxDepth: options.maxDepth,
     maxEntries: options.maxEntries,
-    exclude: [output]
+    exclude: [output],
+    outputPath: output
   });
   if (!lock.files.length) throw new Error('No files found to include in the integrity lock.');
   await fs.mkdir(path.dirname(output), { recursive: true });
@@ -324,7 +337,13 @@ async function runVerify(options) {
     ...result.added.map((item) => `  ADDED   ${item}`),
     ...result.missing.map((item) => `  MISSING ${item}`)
   ].join('\n');
-  await writeOutput(options.output, rendered);
+  const inputPaths = [
+    root,
+    lockPath,
+    ...lock.files.map((entry) => path.resolve(root, entry.path)),
+    ...result.added.map((file) => path.resolve(root, file))
+  ];
+  await writeOutput(options.output, rendered, { inputPaths, rejectWithinDirectories: true });
   return result.valid ? 0 : 1;
 }
 

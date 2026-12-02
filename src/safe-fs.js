@@ -114,6 +114,66 @@ function sameFileIdentity(left, right) {
   return left.dev === right.dev && left.ino === right.ino;
 }
 
+function isWithinDirectory(root, target) {
+  const relative = path.relative(root, target);
+  return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
+}
+
+async function canonicalizePathCandidate(filePath) {
+  const absolute = path.resolve(filePath);
+  try {
+    return await fs.realpath(absolute);
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    const parent = path.dirname(absolute);
+    if (parent === absolute) throw error;
+    const canonicalParent = await canonicalizePathCandidate(parent);
+    return path.join(canonicalParent, path.basename(absolute));
+  }
+}
+
+/**
+ * Refuse an output path that resolves to an input path.
+ *
+ * Resolving the nearest existing ancestor also detects aliases through
+ * symlinked parent directories when the output's final component is new.
+ */
+export async function assertOutputDoesNotAliasInputs(filePath, inputPaths = [], options = {}) {
+  if (typeof filePath !== 'string' || !filePath) throw new TypeError('Output path must be a non-empty string.');
+  if (!Array.isArray(inputPaths)) throw new TypeError('inputPaths must be an array.');
+  const output = await canonicalizePathCandidate(filePath);
+  let outputExists = false;
+  try {
+    await fs.lstat(path.resolve(filePath));
+    outputExists = true;
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+  }
+
+  for (const inputPath of inputPaths) {
+    if (typeof inputPath !== 'string' || !inputPath) continue;
+    const absoluteInput = path.resolve(inputPath);
+    const input = await canonicalizePathCandidate(absoluteInput);
+    if (output === input) {
+      throw new Error(`Refusing to overwrite input path "${inputPath}" with output.`);
+    }
+    let stat;
+    try {
+      stat = await fs.stat(absoluteInput);
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue;
+      throw error;
+    }
+    if (
+      stat.isDirectory() &&
+      isWithinDirectory(input, output) &&
+      (outputExists || options.rejectWithinDirectories === true)
+    ) {
+      throw new Error(`Refusing to write output inside input directory "${inputPath}".`);
+    }
+  }
+}
+
 /**
  * Write output without following a final-component symlink.
  *
@@ -123,6 +183,9 @@ function sameFileIdentity(left, right) {
  */
 export async function writeRegularFile(filePath, data, options = {}) {
   const absolute = path.resolve(filePath);
+  if (options.inputPaths !== undefined) {
+    await assertOutputDoesNotAliasInputs(absolute, options.inputPaths, options);
+  }
   const parent = await fs.realpath(path.dirname(absolute));
   const parentBefore = await fs.stat(parent, { bigint: true });
   if (!parentBefore.isDirectory()) throw new Error('Output parent is not a directory.');
@@ -208,6 +271,9 @@ export async function writeRegularFile(filePath, data, options = {}) {
     }
     if (!current || current.isSymbolicLink() || !current.isFile() || !sameFileIdentity(existing, current)) {
       throw new Error('Output file changed while being written; refusing to replace it.');
+    }
+    if (options.inputPaths !== undefined) {
+      await assertOutputDoesNotAliasInputs(absolute, options.inputPaths, options);
     }
     await fs.rename(tempPath, target);
     tempPath = null;

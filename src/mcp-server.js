@@ -158,7 +158,7 @@ async function callTool(name, args = {}) {
     const resolved = await resolveWorkspacePath(args.path, 'path');
     if (!resolved.stat.isDirectory()) throw new Error('The lock tool expects a skill directory.');
     const output = await resolvePathWithin(resolved.canonical, args.output ?? '.skillguard.lock.json', 'output');
-    const lock = await createIntegrityLock(resolved.canonical, { exclude: [output] });
+    const lock = await createIntegrityLock(resolved.canonical, { exclude: [output], outputPath: output });
     await writeRegularFile(output, JSON.stringify(lock, null, 2) + '\n', { encoding: 'utf8' });
     return { content: [{ type: 'text', text: JSON.stringify({ output, files: lock.files.length }, null, 2) }] };
   }

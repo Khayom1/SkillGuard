@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { collectFiles, createCollectionBudget } from '../src/files.js';
 import { compareCodeUnits } from '../src/order.js';
-import { readRegularFile, writeRegularFile } from '../src/safe-fs.js';
+import { assertOutputDoesNotAliasInputs, readRegularFile, writeRegularFile } from '../src/safe-fs.js';
 
 test('enforces maxFiles across multiple explicit file inputs', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-files-'));
@@ -367,4 +367,41 @@ test('orders discovered paths with locale-independent UTF-16 code-unit ordering'
   for (const name of names) await fs.writeFile(path.join(root, name), 'safe content');
   const result = await collectFiles([root]);
   assert.deepEqual(result.files.map((item) => path.basename(item.filePath)), ['a.md', 'z.md', 'é.md', '🛡️.md']);
+});
+
+test('safe output guard rejects aliases through symlinked parent directories', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-output-alias-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const realDirectory = path.join(root, 'real');
+  const aliasDirectory = path.join(root, 'alias');
+  await fs.mkdir(realDirectory);
+  const input = path.join(realDirectory, 'skill.md');
+  await fs.writeFile(input, 'original input');
+  try {
+    await fs.symlink(realDirectory, aliasDirectory, 'dir');
+  } catch (error) {
+    if (['EPERM', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) {
+      t.skip('Directory symlinks are unavailable on this platform.');
+      return;
+    }
+    throw error;
+  }
+
+  await assert.rejects(
+    () => assertOutputDoesNotAliasInputs(path.join(aliasDirectory, 'skill.md'), [input]),
+    /Refusing to overwrite input path/i
+  );
+  await assert.doesNotReject(
+    () => assertOutputDoesNotAliasInputs(path.join(aliasDirectory, 'report.json'), [input])
+  );
+  assert.equal(await fs.readFile(input, 'utf8'), 'original input');
+});
+
+test('safe output guard can reject new outputs inside a verified input directory', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-output-root-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await assert.rejects(
+    () => assertOutputDoesNotAliasInputs(path.join(root, 'report.json'), [root], { rejectWithinDirectories: true }),
+    /inside input directory/i
+  );
 });

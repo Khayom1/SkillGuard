@@ -46,10 +46,13 @@ export async function loadBaseline(filePath) {
   return doc;
 }
 
-export async function writeBaseline(filePath, document) {
+export async function writeBaseline(filePath, document, options = {}) {
   const absolute = path.resolve(filePath);
   await fs.mkdir(path.dirname(absolute), { recursive: true });
-  await writeRegularFile(absolute, `${JSON.stringify(document, null, 2)}\n`, { encoding: 'utf8' });
+  await writeRegularFile(absolute, `${JSON.stringify(document, null, 2)}\n`, {
+    encoding: 'utf8',
+    inputPaths: options.inputPaths
+  });
   return absolute;
 }
 

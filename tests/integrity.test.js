@@ -129,3 +129,20 @@ test('serializes integrity entries in locale-independent code-unit order', async
   const lock = await createIntegrityLock(root);
   assert.deepEqual(lock.files.map((entry) => entry.path), ['SKILL.md', 'a.txt', 'asset.bin', 'scripts/run.sh', 'z.txt', 'é.txt', '🛡️.txt']);
 });
+
+test('integrity lock output cannot replace a scanned file but can refresh its reserved path', async (t) => {
+  const root = await fixture(t);
+  const manifest = path.join(root, 'SKILL.md');
+  const original = await fs.readFile(manifest, 'utf8');
+  await assert.rejects(
+    () => createIntegrityLock(root, { outputPath: manifest, exclude: [manifest] }),
+    /Refusing to overwrite input path/i
+  );
+  assert.equal(await fs.readFile(manifest, 'utf8'), original);
+
+  const lockPath = path.join(root, '.skillguard.lock.json');
+  const first = await createIntegrityLock(root, { outputPath: lockPath, exclude: [lockPath] });
+  await fs.writeFile(lockPath, JSON.stringify(first));
+  const refreshed = await createIntegrityLock(root, { outputPath: lockPath, exclude: [lockPath] });
+  assert.equal(refreshed.files.length, first.files.length);
+});
