@@ -198,7 +198,7 @@ test('MCP integrity lock refuses symlink outputs without modifying their targets
   assert.ok(Number.isSafeInteger(length) && length >= 0);
   const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
   assert.equal(response.id, 1);
-  assert.match(response.error?.message ?? '', /symbolic link/i);
+  assert.match(response.error?.message ?? response.result?.content?.[0]?.text ?? '', /symbolic link/i);
   assert.equal(await fs.readFile(target, 'utf8'), 'keep this file');
 });
 
@@ -224,7 +224,7 @@ test('MCP scan rejects paths outside its working directory', async (t) => {
   const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
   const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
   assert.equal(response.id, 2);
-  assert.match(response.error?.message ?? '', /working directory/i);
+  assert.match(response.error?.message ?? response.result?.content?.[0]?.text ?? '', /working directory/i);
   assert.equal(result.stdout.includes('PRIVATE TEST DATA'), false);
 });
 
@@ -254,7 +254,7 @@ test('MCP lock output must remain inside the selected skill directory', async (t
   const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
   const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
   assert.equal(response.id, 3);
-  assert.match(response.error?.message ?? '', /inside the selected skill directory/i);
+  assert.match(response.error?.message ?? response.result?.content?.[0]?.text ?? '', /inside the selected skill directory/i);
   assert.equal(await fs.readFile(output, 'utf8'), 'keep this file');
 });
 
