@@ -36,6 +36,15 @@ function sanitizeSnippet(value) {
   });
 }
 
+export function sanitizeAndRedactText(value) {
+  return sanitizeSnippet(redactSecretValues(String(value)));
+}
+
+export function sanitizeAndRedactSnippet(value, maxLength = 180) {
+  const limit = Number.isSafeInteger(maxLength) && maxLength >= 0 ? maxLength : 180;
+  return sanitizeAndRedactText(value).trim().slice(0, limit);
+}
+
 function addFinding(findings, file, line, ruleId, message, snippet = '', extra = {}) {
   const rule = RULE_BY_ID.get(ruleId);
   if (!rule) return;
@@ -46,9 +55,9 @@ function addFinding(findings, file, line, ruleId, message, snippet = '', extra =
     confidence: 'heuristic',
     evidence: 'static-pattern',
     message,
-    file,
+    file: sanitizeAndRedactText(file),
     line,
-    snippet: sanitizeSnippet(redactSecretValues(String(snippet))).trim().slice(0, 180),
+    snippet: sanitizeAndRedactSnippet(snippet),
     ...extra
   });
 }
