@@ -8,7 +8,7 @@ import { analyzeFile as analyzeCore } from '../src/scanner.js';
 import { analyzeFile, analyzeFileDetailed } from '../src/analyze.js';
 import { formatText, toMarkdown, toSarif } from '../src/reporters.js';
 import { applyRulePacks, applyRulePacksDetailed, loadRulePack } from '../src/packs.js';
-import { createReport } from '../src/scanner.js';
+import { createReport, normalizeReportForOutput } from '../src/scanner.js';
 import { sanitizeAndRedactText } from '../src/sanitize.js';
 import { compareCodeUnits } from '../src/order.js';
 
@@ -391,4 +391,69 @@ test('public reports preserve truncation metadata through text, Markdown and SAR
   assert.match(formatText(report), /INCOMPLETE ANALYSIS/u);
   assert.match(toMarkdown(report), /Analysis truncated/u);
   assert.equal(toSarif(report).runs[0].properties.analysisTruncated, true);
+});
+
+
+test('normalizes caller-supplied reports to their declared findings limit before rendering', () => {
+  const rawReport = {
+    summary: { score: 100, grade: 'A', filesScanned: 1, complete: true, skipped: 0, findingsLimit: 1 },
+    findings: [
+      { ruleId: 'PACK.ONE', severity: 'low', message: 'One', file: 'a.md', line: 1 },
+      { ruleId: 'PACK.TWO', severity: 'low', message: 'Two', file: 'b.md', line: 1 }
+    ],
+    skipped: []
+  };
+
+  const normalized = normalizeReportForOutput(rawReport);
+  assert.equal(normalized.findings.length, 1);
+  assert.equal(normalized.findings[0].ruleId, 'PACK.ONE');
+  assert.equal(normalized.summary.findings, 1);
+  assert.equal(normalized.summary.findingsTruncated, true);
+  assert.equal(normalized.summary.analysisTruncated, true);
+  assert.equal(normalized.summary.complete, false);
+  assert.ok(normalized.summary.truncationReasons.includes('findings'));
+
+  const text = formatText(rawReport);
+  assert.match(text, /INCOMPLETE ANALYSIS/u);
+  assert.doesNotMatch(text, /PACK\.TWO/u);
+
+  const markdown = toMarkdown(rawReport);
+  assert.match(markdown, /Analysis truncated: \*\*yes\*\*/u);
+  assert.doesNotMatch(markdown, /PACK\.TWO/u);
+
+  const sarif = toSarif(rawReport);
+  assert.equal(sarif.runs[0].results.length, 1);
+  assert.equal(sarif.runs[0].properties.scanComplete, false);
+  assert.equal(sarif.runs[0].properties.findingsTruncated, true);
+  assert.ok(sarif.runs[0].properties.truncationReasons.includes('findings'));
+});
+
+test('treats explicit truncation reasons as incomplete report metadata', () => {
+  const normalized = normalizeReportForOutput({
+    summary: {
+      complete: true,
+      skipped: 0,
+      findingsLimit: 10,
+      analysisTruncated: false,
+      findingsTruncated: false,
+      truncationReasons: ['lines']
+    },
+    findings: [{ ruleId: 'PACK.ONE', severity: 'low', message: 'One', file: 'a.md', line: 1 }],
+    skipped: []
+  });
+  assert.equal(normalized.summary.analysisTruncated, true);
+  assert.equal(normalized.summary.complete, false);
+  assert.deepEqual(normalized.summary.truncationReasons, ['lines']);
+});
+
+test('keeps reports complete when findings remain below their declared limit', () => {
+  const normalized = normalizeReportForOutput({
+    summary: { complete: true, skipped: 0, findingsLimit: 2 },
+    findings: [{ ruleId: 'PACK.ONE', severity: 'low', message: 'One', file: 'a.md', line: 1 }],
+    skipped: []
+  });
+  assert.equal(normalized.findings.length, 1);
+  assert.equal(normalized.summary.findingsTruncated, false);
+  assert.equal(normalized.summary.analysisTruncated, false);
+  assert.equal(normalized.summary.complete, true);
 });

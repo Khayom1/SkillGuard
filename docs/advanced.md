@@ -108,7 +108,7 @@ skillguard ./my-skill --format json --output report.json
 
 ## Report output safety
 
-Finding and skipped-item fields are normalized before report rendering. Recognized credential patterns are redacted, terminal, bidirectional, and Unicode line/paragraph separators are made visible, and report paths are bounded. Markdown output escapes untrusted inline text and uses code fences that cannot be closed by a snippet containing backticks. SARIF includes metadata for custom rule IDs as well as built-in rules.
+Finding and skipped-item fields are normalized before report rendering. Recognized credential patterns are redacted, terminal, bidirectional, and Unicode line/paragraph separators are made visible, and report paths are bounded. Markdown output escapes untrusted inline text and uses code fences that cannot be closed by a snippet containing backticks. SARIF includes metadata for custom rule IDs as well as built-in rules. Formatter entry points also enforce each caller-supplied report's declared finding limit and propagate truncation reasons, so excess findings cannot be rendered as a complete scan.
 
 Redaction is pattern-based: it cannot identify every arbitrary secret format or guarantee that all sensitive data is removed. Review reports before sharing them externally.
 

@@ -462,9 +462,15 @@ export function normalizeReportForOutput(report) {
   const rawSummary = source.summary && typeof source.summary === 'object' && !Array.isArray(source.summary) ? source.summary : {};
   const rawFindings = Array.isArray(source.findings) ? source.findings : [];
   const rawSkipped = Array.isArray(source.skipped) ? source.skipped : [];
-  const findingsTruncated = rawSummary.findingsTruncated === true || rawFindings.length > MAX_FINDINGS_LIMIT;
-  const analysisTruncated = rawSummary.analysisTruncated === true || findingsTruncated;
-  const findings = rawFindings.slice(0, MAX_FINDINGS_LIMIT).map(normalizeFinding).filter(Boolean);
+  const findingsLimit = Number.isSafeInteger(rawSummary.findingsLimit) && rawSummary.findingsLimit > 0 && rawSummary.findingsLimit <= MAX_FINDINGS_LIMIT ? rawSummary.findingsLimit : DEFAULT_MAX_FINDINGS;
+  const truncationReasons = Array.isArray(rawSummary.truncationReasons) ? rawSummary.truncationReasons.slice(0, 10).filter((item) => typeof item === 'string').map((item) => safeReportString(item, 64)) : [];
+  const findingsTruncated = rawSummary.findingsTruncated === true || rawFindings.length > findingsLimit || truncationReasons.includes('findings');
+  if (findingsTruncated && !truncationReasons.includes('findings')) {
+    if (truncationReasons.length >= 10) truncationReasons[truncationReasons.length - 1] = 'findings';
+    else truncationReasons.push('findings');
+  }
+  const analysisTruncated = rawSummary.analysisTruncated === true || findingsTruncated || truncationReasons.length > 0;
+  const findings = rawFindings.slice(0, findingsLimit).map(normalizeFinding).filter(Boolean);
   const skipped = rawSkipped.slice(0, MAX_REPORT_SKIPPED_ITEMS).map(normalizeSkippedItem);
   const skippedCount = Number.isSafeInteger(rawSummary.skipped) && rawSummary.skipped >= 0 ? Math.max(rawSummary.skipped, rawSkipped.length) : rawSkipped.length;
   const skippedTruncated = rawSummary.skippedTruncated === true || rawSkipped.length > MAX_REPORT_SKIPPED_ITEMS;
@@ -475,8 +481,6 @@ export function normalizeReportForOutput(report) {
     low: findings.filter((item) => item.severity === 'low').length
   };
   const rawScore = Number.isFinite(rawSummary.score) ? Math.round(rawSummary.score) : 100;
-  const findingsLimit = Number.isSafeInteger(rawSummary.findingsLimit) && rawSummary.findingsLimit > 0 && rawSummary.findingsLimit <= MAX_FINDINGS_LIMIT ? rawSummary.findingsLimit : DEFAULT_MAX_FINDINGS;
-  const truncationReasons = Array.isArray(rawSummary.truncationReasons) ? rawSummary.truncationReasons.slice(0, 10).filter((item) => typeof item === 'string').map((item) => safeReportString(item, 64)) : [];
   const summary = {
     score: Math.min(100, Math.max(0, rawScore)),
     grade: safeReportString(rawSummary.grade, 4, 'A') || 'A',
