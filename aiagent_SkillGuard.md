@@ -1,0 +1,97 @@
+# SkillGuard AI Agent Coordination
+
+Shared status and hand-off log for every AI agent and automated contributor working in `Khayom1/SkillGuard`.
+
+## Purpose
+
+Make concurrent work visible. Each contributor must identify itself honestly and record what it is doing, what changed, what was verified, what remains, and where the next contributor should continue.
+
+## Required protocol
+
+1. Read this file and inspect the live `main` branch before starting work.
+2. Record a timestamped entry before implementation with agent/tool identity, run or session identifier when available, target branch, task, and status.
+3. Check recent commits, all branches, open PRs, exact-head CI, and other agents' active entries. Do not assume a branch is abandoned merely because it has no open PR.
+4. Update your own entry as work progresses. Include affected paths and coordination risks so others can avoid overlapping edits.
+5. At hand-off, record completion time, concrete outcomes, changed paths, verified commit SHAs/links, exact validation results, blockers, and next steps.
+6. Append new entries; do not delete, rewrite, or claim another contributor's work. Re-fetch the latest file before each update and preserve concurrent entries.
+7. Distinguish planned, in-progress, committed, pushed, merged, tested, and CI-verified work. Never report a result without evidence.
+8. Never include credentials, tokens, private keys, personal data, or raw sensitive logs.
+9. This log is coordination state, not a lock or a substitute for reviewing the repository. If another agent is touching the same files, avoid collisions or coordinate explicitly.
+10. Do not create artificial commits or weaken security/tests to meet a commit target.
+
+## Current repository snapshot
+
+- Repository: `Khayom1/SkillGuard`
+- Canonical implementation branch: `main`
+- Product constraints: offline-first, zero runtime dependencies, bounded static analysis, and never execute scanned content.
+- Open PRs at the time of the first entry below: none.
+- Other remote branches observed at the time of the first entry: `fix/frontmatter-block-scalar-indicators`, `fix/frontmatter-literal-block-blanks`, `fix/zip-decompression-output-limits`. Their status must be rechecked before acting; no open PR does not imply that branch work is obsolete.
+
+## Activity log
+
+### 2026-12-02 03:03:43 UTC — SkillGuard Autonomous Builder — run 8
+
+- **Identity:** SkillGuard Autonomous Builder, a ChatGPT scheduled automation agent using the GitHub connector; not a human contributor. Exact model identity and separate interactive session ID: not exposed.
+- **Repository / branch:** `Khayom1/SkillGuard`, canonical branch `main`.
+- **Start HEAD:** `b67f04b87873f60a118eef5671b65e67f12a3e0c`.
+- **Start status:** IN PROGRESS.
+- **Primary starting priority:** C — coordination and release-readiness improvement. The required shared coordination file did not exist on `main`, while the repository already had multiple remote implementation branches and no open PRs; contributors therefore lacked one project-specific hand-off record.
+- **Work package:** Create this shared log, inspect the three non-main branches before deciding whether any contain needed work, review exact-main CI, then select additional safe product/security work based on verified gaps.
+- **Initial repository evidence:** GitHub Actions CI run 216 for the starting `main` HEAD completed successfully. No open PRs were returned. CI run 217 for coordination commit `c27451483793bf4f0201868b0c6bf381267bc915` completed successfully across all nine Node 18/20/22 × Ubuntu/Windows/macOS jobs.
+- **Branch review:** `fix/frontmatter-block-scalar-indicators` and `fix/zip-decompression-output-limits` are ancestors of `main` and already integrated. `fix/frontmatter-literal-block-blanks` has two unique commits but is 28 commits behind; its blank-line behavior and regression test are already present on `main`, while its older parser lacks the later block-scalar indicator and exact-delimiter fixes. It was deliberately not merged to avoid regression. There are no open PRs to reconcile.
+- **Security finding (priority A work package):** CLI report output, baseline output, and MCP integrity-lock output used direct `writeFile` calls. A caller-controlled final-component symlink could redirect writes and truncate a target outside the intended output path.
+- **Implementation in progress:** Add a shared regular-file output writer; use exclusive creation for new files and same-directory atomic replacement for existing regular files; route CLI, baseline, and MCP lock outputs through it; add regression tests for symlink targets and hard-linked aliases.
+- **Files under active work:** `src/safe-fs.js`, `src/cli.js`, `src/baseline.js`, `src/mcp-server.js`, `tests/files.test.js`, `tests/cli.test.js`, `CHANGELOG.md`, `docs/THREAT_MODEL.md`, and this coordination log.
+- **Completed priority A work package:** Added `writeRegularFile` with exclusive creation for new outputs and same-directory atomic replacement for existing regular files. CLI reports, baselines, and MCP integrity locks now use it. Regression tests cover symlink rejection, regular-file replacement, and preserving hard-linked aliases. Commit: [`21de1e1`](https://github.com/Khayom1/SkillGuard/commit/21de1e1d1f3951966c059c7a96f513c209302f6f).
+- **Validation:** GitHub Actions run 218 for `21de1e1d1f3951966c059c7a96f513c209302f6f` passed all nine Node 18/20/22 × Ubuntu/Windows/macOS jobs.
+- **Completed priority A work package:** Confined MCP scan inputs to the server working directory and lock/verify paths to the selected skill root; added 16 MiB message limits, 8 KiB header limits, bounded pending queues, and sequential tool-call processing. Also made the MCP `failOn` threshold effective. Commit: [`23d2698`](https://github.com/Khayom1/SkillGuard/commit/23d2698360c4da082f63528869196e0e66ab7610).
+- **Validation:** GitHub Actions run 219 for `23d2698360c4da082f63528869196e0e66ab7610` passed all nine Node 18/20/22 × Ubuntu/Windows/macOS jobs. The CI-matrix roadmap item is now marked complete in `docs/ROADMAP.md`.
+- **Completed priority A work package:** Added a shared 128 MiB default / 512 MiB hard maximum byte budget across filesystem and ZIP text inputs. The new `--max-total-bytes` option is shared across positional inputs; ZIP archives retain their 32 MiB per-archive ceiling. Added filesystem, CLI, and multi-archive regression tests and updated the CLI reference, threat model, and changelog.
+- **Validation:** GitHub Actions run 220 for `f7c18b82c095a4b8fa89e60c13f3998b2e6e189c` passed all nine Node 18/20/22 × Ubuntu/Windows/macOS jobs.
+- **Completed priority A work package:** The safe output writer now preserves existing writable permission bits and refuses read-only regular files. Commit: [`c1c4b9b`](https://github.com/Khayom1/SkillGuard/commit/c1c4b9b18a1bb125b43c401b3c0259370caad22d). GitHub Actions run 221 passed all nine Node 18/20/22 × Ubuntu/Windows/macOS jobs.
+- **Current priority B work package:** Align MCP tool execution errors with the protocol's `isError: true` result field, validate JSON-RPC request envelopes and tool-call parameters, and add compatibility regression tests.
+- **Blocker:** The prepared multi-file change was not committed. GitHub `create_tree` failed twice with `GithubGraphQLAPIError: Something went wrong while executing your query` at 2026-12-02 03:24:30 UTC (request reference `A94C:26A8BD:3B079DC:B9AF351:6B0F8F6C`) and 03:24:44 UTC (request reference `883C:36C6:3E4A47F:C63A87E:6B0F8F79`). The live `main` ref was rechecked and remained `c1c4b9b18a1bb125b43c401b3c0259370caad22d`; no partial code/test/doc commit was pushed.
+- **Prepared but uncommitted paths:** `src/mcp-server.js`, `tests/cli.test.js`, `docs/advanced.md`, `CHANGELOG.md`, and this coordination log. The next run must re-read their current `main` versions before reapplying anything.
+- **Run completion (2026-12-02 03:26:32.202 UTC):** PARTIAL / BLOCKED. Five genuine commits reached `main`: four product/security commits (`21de1e1`, `23d2698`, `f7c18b8`, `c1c4b9b`) and this coordination hand-off commit (`9896179`). The >10-commit ambition was not met; no artificial commits were created.
+- **Final verified HEAD before this hand-off update:** `98961792bdce0c8e8e1570b78459ac611dfc5e70`. GitHub Actions run 222 for that exact SHA passed all nine Node 18/20/22 × Ubuntu/Windows/macOS jobs. Runs 218–221 also passed all nine jobs for their respective exact SHAs.
+- **Next ranked queue:** (1) retry MCP `isError` tool-result compatibility and JSON-RPC validation once the GitHub multi-file tree API recovers; (2) add MCP response-size/backpressure safeguards; (3) continue adversarial false-positive/false-negative review and release-readiness audit.
+- **Next hand-off:** Retry the coherent multi-file MCP protocol change only after the GitHub tree-write API recovers; do not split code and regression tests into separate commits that could leave `main` failing CI. Then verify the exact final `main` SHA on all nine CI jobs.
+
+### 2026-12-02 03:31:00 UTC — SkillGuard Autonomous Builder — run 9
+
+- **Identity:** SkillGuard Autonomous Builder, ChatGPT scheduled automation using the GitHub connector. Exact model identity and separate session ID: not exposed.
+- **Repository / branch:** `Khayom1/SkillGuard`, canonical implementation branch `main`.
+- **Start HEAD:** `dfeed77a87fea8ea3a77fff07c453f7b7ddb3369` (observed from the latest repository commit search at run start; verify the branch ref again before implementation).
+- **Start status:** IN PROGRESS.
+- **Primary starting priority:** A — verify and harden the recently changed MCP protocol error handling. The prior hand-off explicitly identified MCP tool-result compatibility and JSON-RPC envelope validation as the next priority, and the newest commits show that this work has since been committed; this run will verify its completeness and exact-head CI before choosing the next independent issue.
+- **Initial evidence:** The shared coordination log was read before work. The latest commit list shows MCP error-result compatibility commits `393c106` and `dfeed77`, plus the prior run's hand-off. No open PRs were returned. Remote branches observed: `fix/frontmatter-block-scalar-indicators`, `fix/frontmatter-literal-block-blanks`, `fix/zip-decompression-output-limits`, and `main`; each non-main branch requires ancestry/content comparison before any integration decision.
+- **Work in progress:** Re-verify current `main` HEAD, exact-head checks, MCP implementation/tests, and the three non-main branches. Then take the highest-value independent safe backlog item. Do not overwrite any active contributor's work.
+- **Active files:** `aiagent_SkillGuard.md` for this hand-off entry; implementation files not yet selected.
+
+
+#### Run 9 completion / hand-off — 2026-12-02T03:45:46.496Z
+
+- **Final status:** PARTIAL / BLOCKED BY GITHUB ACTIONS QUEUE. No further implementation writes were made after the report-output sanitizer commit because the workflow queue was not reconciled for the latest `main` head.
+- **Primary starting priority A completed:** MCP stdio now emits newline-delimited JSON-RPC responses, accepts legacy Content-Length input only as a compatibility extension, caps serialized responses at 16 MiB, and waits for stdout write callbacks so responses do not accumulate unchecked in the output buffer. Added tests for newline requests/responses, notifications, legacy input compatibility, and response parsing.
+- **Additional priority A completed:** JSON-RPC request validation now rejects primitive/null `params` as invalid requests, permits structured object/array params, and rejects non-object `tools/call.arguments` with `-32602`. Added malformed-envelope, array-param, and malformed-tool-argument regression tests.
+- **Additional priority C completed:** Updated the advanced MCP documentation and changelog to describe the transport and validation contract.
+- **Additional priority A started but not yet fully integrated:** Exported shared secret-redaction/control-character sanitizers and applied them to built-in finding snippets and file paths. This is commit `61b38161fd07c715418922f1acfd0c7ca937c210`; the follow-on wiring for data-flow findings, custom rule packs, and text/Markdown/SARIF renderers plus dedicated tests remains for the next run. Do not assume this final commit has passing CI.
+- **Changed paths in run 9:** `src/mcp-server.js`, `tests/cli.test.js`, `src/scanner.js`, `docs/advanced.md`, `CHANGELOG.md`, and this coordination document.
+- **Verified main commits during this run:** `7fd4d57` (run-start hand-off), `4b6992e`, `a6288e1`, `691090f`, `492500d`, `11f87dc`, `e4afcf9`, `5babbd3`, and `61b3816`. All were observed in the current `main` history. The >10 genuine-commit target was not met; no artificial or empty commits were created.
+- **CI evidence:** CI run `230` for exact SHA `492500d37497bce01c3d257b2d4bb6d341bf3ea2` completed successfully on all 9 Node 18/20/22 × Ubuntu/Windows/macOS jobs. CI run `231` for `11f87dc` was cancelled across its matrix when a higher-priority queued run superseded it; its annotations also reported GitHub-hosted macOS arm64 capacity constraints. CI run `233` for `5babbd39b79827946b3a78f20d045f8c2a94c9ef` returned 9/9 successful jobs via the workflow-jobs API, including `npm test`, `npm run benchmark`, `npm run check`, `npm pack --dry-run`, the composite Action, and the safe-example scan. However, the workflow summary page still showed a stale waiting state referencing run `231`; treat the overall run conclusion as not fully reconciled until refreshed. The latest implementation SHA `61b3816` has no verified exact-head CI result in the available status data.
+- **Repository / PR review:** Default branch remains `main`; no open PRs. `fix/frontmatter-block-scalar-indicators` and `fix/zip-decompression-output-limits` are behind `main` with no unique commits. `fix/frontmatter-literal-block-blanks` is 2 commits ahead but 37 behind; its blank-line behavior is already present on `main`, while its parser is older than the current implementation. No branch changes were integrated.
+- **No local verification claimed:** This run did not execute local `npm test`, `npm run check`, `npm run benchmark`, or `npm pack --dry-run`; verification evidence above is from the exact GitHub Actions commits only.
+- **Next ranked work:** (1) finish sanitizer wiring for data-flow/custom-pack findings and text/Markdown/SARIF output; (2) harden custom rule packs against secret leakage, terminal-control injection, stateful regex flags, built-in/duplicate rule-ID collisions, and obvious catastrophic regex patterns; include custom pack rule metadata in SARIF; (3) replace locale-dependent `localeCompare` ordering in file traversal, integrity locks, and report sorting with deterministic code-unit ordering; (4) expose provenance hash truncation metadata for the 2,000-file cap; (5) after the Actions queue clears, verify the exact latest `main` SHA with the full CI matrix.
+- **Next agent instruction:** Read this hand-off and the live files on `main` before editing. Complete the sanitizer/custom-pack work before starting the deterministic-ordering or provenance items. Do not overwrite other agents' active work, and do not push while an exact-head CI run is still active if the push would cancel it.
+
+
+### 2026-12-02 03:58:10 UTC — SkillGuard Autonomous Builder — scheduled activation (run identifier not exposed)
+
+- **Identity:** SkillGuard Autonomous Builder, ChatGPT scheduled automation using the GitHub connector. Exact model identity and separate session identifier: not exposed.
+- **Repository / branch:** `Khayom1/SkillGuard`, canonical implementation branch `main`.
+- **Start HEAD:** `4ef089263af8429f8fec0c00445c6ef3640b36a7`.
+- **Start status:** IN PROGRESS.
+- **Primary starting priority:** A — complete the security finding-sanitization boundary introduced in `61b3816`. Current implementation sanitizes built-in scanner file paths and snippets, but the exported helpers are not yet shown to cover data-flow findings, custom rule packs, and all report renderers; the finding object also spreads extension fields after the sanitized properties, which must be audited for override paths.
+- **Initial repository evidence:** Default branch is `main`; push/admin permissions are available. No open PRs. Three non-main branches remain: `fix/frontmatter-block-scalar-indicators` (0 ahead / 44 behind), `fix/frontmatter-literal-block-blanks` (2 ahead / 46 behind, changes limited to `src/frontmatter.js` and `tests/scanner.test.js`), and `fix/zip-decompression-output-limits` (0 ahead / 43 behind). The two fully-behind branches have no unique commits; the diverged frontmatter branch requires content review and must not be merged blindly.
+- **Exact-head CI evidence at start:** Combined commit-status API returned an empty status list for `4ef0892`; this does not establish that GitHub Actions checks passed or that no workflow is running. No workflow-run listing action is exposed in the available GitHub connector tools.
+- **Work in progress:** Read the current sanitizer implementation and report/data-flow/custom-pack call paths. Re-fetch every target file and its current blob SHA before editing. Avoid overlap with any contributor's active work; no active work item was recorded in the previous hand-off.
