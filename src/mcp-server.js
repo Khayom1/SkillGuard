@@ -7,9 +7,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { VERSION } from './version.js';
-import { analyzeFile, createReport } from './analyze.js';
+import { analyzeFileDetailed, createReport, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT } from './analyze.js';
 import { SEVERITY_ORDER } from './rules.js';
 import { collectFiles } from './files.js';
+import { MAX_PACK_EVALUATIONS, MAX_PACK_SCAN_CHARACTERS } from './packs.js';
 import { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
 import { readRegularFile, writeRegularFile } from './safe-fs.js';
 
@@ -102,7 +103,8 @@ function toolList() {
           type: 'object',
           properties: {
             path: { type: 'string', description: 'Skill directory or file path inside the MCP server working directory' },
-            failOn: { type: 'string', enum: ['critical', 'high', 'medium', 'low', 'none'], default: 'high' }
+            failOn: { type: 'string', enum: ['critical', 'high', 'medium', 'low', 'none'], default: 'high' },
+            maxFindings: { type: 'integer', minimum: 1, maximum: MAX_FINDINGS_LIMIT, default: DEFAULT_MAX_FINDINGS, description: 'Maximum findings across this scan' }
           },
           required: ['path']
         }
@@ -144,15 +146,55 @@ async function callTool(name, args = {}) {
     const { canonical: target } = await resolveWorkspacePath(args.path, 'path');
     const failOn = args.failOn ?? 'high';
     if (!Object.hasOwn(SEVERITY_ORDER, failOn)) throw new Error('failOn must be critical, high, medium, low, or none.');
-    const { files, skipped } = await collectFiles([target], {});
-    const findings = files.flatMap((file) => analyzeFile({
-      filePath: path.relative(process.cwd(), file.filePath),
-      content: file.content
-    }));
-    const report = createReport({ findings, filesScanned: files.length, skipped, root: target });
+    const maxFindings = args.maxFindings ?? DEFAULT_MAX_FINDINGS;
+    if (!Number.isSafeInteger(maxFindings) || maxFindings < 1 || maxFindings > MAX_FINDINGS_LIMIT) throw new Error('maxFindings must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
+    const { files, skipped: collectedSkipped } = await collectFiles([target], {});
+    const skipped = [...collectedSkipped];
+    const findings = [];
+    const reasons = new Set();
+    const packBudget = { remainingEvaluations: MAX_PACK_EVALUATIONS, remainingCharacters: MAX_PACK_SCAN_CHARACTERS };
+    let analysisTruncated = false;
+    let findingsTruncated = false;
+    let analyzedFiles = 0;
+
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      const remaining = maxFindings - findings.length;
+      if (remaining <= 0) {
+        analysisTruncated = true;
+        findingsTruncated = true;
+        reasons.add('findings');
+        skipped.push({ file: file.filePath, reason: 'Finding limit (' + maxFindings + ') reached; remaining files were not analyzed.' });
+        break;
+      }
+      const analysis = analyzeFileDetailed({ filePath: path.relative(process.cwd(), file.filePath), content: file.content }, { maxFindings: remaining, packBudget });
+      findings.push(...analysis.findings);
+      analyzedFiles += 1;
+      for (const reason of analysis.truncationReasons) reasons.add(reason);
+      if (analysis.truncated) {
+        analysisTruncated = true;
+        if (analysis.truncationReasons.includes('findings')) {
+          findingsTruncated = true;
+          skipped.push({ file: file.filePath, reason: 'Finding limit reached; this file may contain additional findings.' });
+          const next = files[index + 1];
+          if (next) skipped.push({ file: next.filePath, reason: 'Finding limit reached; ' + (files.length - index - 1) + ' remaining file(s) were not analyzed.' });
+          break;
+        }
+        skipped.push({ file: file.filePath, reason: 'Per-file analysis budget reached (' + analysis.truncationReasons.join(', ') + '); this file is incomplete.' });
+      }
+    }
+
+    const report = createReport({
+      findings, filesScanned: analyzedFiles, skipped, root: target,
+      analysisTruncated, findingsTruncated, findingsLimit: maxFindings,
+      truncationReasons: [...reasons]
+    });
     report.summary.failOn = failOn;
-    report.summary.thresholdExceeded = failOn !== 'none' && findings.some((finding) => SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[failOn]);
-    return { content: [{ type: 'text', text: JSON.stringify(report, null, 2) }] };
+    report.summary.thresholdExceeded = failOn !== 'none' && report.findings.some((finding) => SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[failOn]);
+    return {
+      content: [{ type: 'text', text: JSON.stringify(report, null, 2) }],
+      ...(report.summary.complete ? {} : { isError: true })
+    };
   }
   if (name === 'skillguard_lock') {
     const resolved = await resolveWorkspacePath(args.path, 'path');

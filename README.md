@@ -229,12 +229,13 @@ Run `verify` immediately before installation or deployment.
 | `--output FILE`        | stdout  | Write report to a file |
 | `--fail-on LEVEL`      | `high`  | Exit non-zero at or above this severity |
 | `--max-files N`        | `5000`  | Maximum files inspected |
+| `--max-findings N`     | `10000` | Maximum findings across the scan (hard maximum `20000`) |
 | `--max-file-bytes N`   | `1048576` | Maximum bytes per file |
 | `--max-total-bytes N`  | `134217728` | Total bytes read across filesystem and ZIP scan inputs (hard maximum `536870912`) |
 | `--max-directories N`  | `10000` | Maximum directories visited |
 | `--max-entries N`      | `100000` | Maximum directory entries enumerated (hard maximum `1000000`) |
 | `--max-depth N`        | `40`    | Maximum traversal depth |
-| `--allow-skipped`      | off     | Permit success when items were skipped |
+| `--allow-skipped`      | off     | Permit success for skipped items only; never overrides analysis truncation |
 | `--no-color`           | off     | Disable terminal colors |
 
 ### Exit codes
@@ -245,7 +246,7 @@ Run `verify` immediately before installation or deployment.
 | `1`  | Finding at or above the selected threshold |
 | `2`  | Invalid arguments, scan/report error, or incomplete scan |
 
-By default, any skipped item renders the scan incomplete (exit 2). Use `--allow-skipped` only after independent review of omissions; the report remains marked incomplete.
+By default, any skipped item renders the scan incomplete (exit 2). Use `--allow-skipped` only after independent review of omissions; the report remains marked incomplete. Analysis also has a scan-wide finding ceiling (10,000 by default; 20,000 hard maximum), a 100,000-line per-file ceiling, and bounded SG022/custom-pack work. If any analysis budget is reached, JSON/text/Markdown/SARIF mark the report incomplete and the CLI exits 2 even with `--allow-skipped`. Baseline creation refuses every incomplete or truncated scan.
 
 ## Development and verification
 

@@ -8,6 +8,25 @@ export { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
 
 const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 
+export const DEFAULT_MAX_FINDINGS = 10_000;
+export const MAX_FINDINGS_LIMIT = 20_000;
+export const MAX_ANALYSIS_LINES_PER_FILE = 100_000;
+export const MAX_REPORT_SKIPPED_ITEMS = 1_000;
+
+export function limitAnalysisText(value, maxLines = MAX_ANALYSIS_LINES_PER_FILE) {
+  if (!Number.isSafeInteger(maxLines) || maxLines < 1 || maxLines > MAX_ANALYSIS_LINES_PER_FILE) {
+    throw new RangeError('maxLines must be a positive safe integer no greater than ' + MAX_ANALYSIS_LINES_PER_FILE + '.');
+  }
+  const text = String(value ?? '');
+  let lines = 1;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) === 10 && ++lines > maxLines) {
+      return { content: text.slice(0, index), truncated: true };
+    }
+  }
+  return { content: text, truncated: false };
+}
+
 function createLineIndex(text) {
   const starts = [0];
   for (let index = 0; index < text.length; index += 1) {
@@ -30,7 +49,27 @@ function createLineIndex(text) {
   };
 }
 
+function createFindingCollector(maxFindings) {
+  const findings = [];
+  Object.defineProperties(findings, {
+    maxFindings: { value: maxFindings },
+    truncated: { value: false, writable: true },
+    truncationReasons: { value: new Set() }
+  });
+  return findings;
+}
+
+function markTruncated(findings, reason) {
+  findings.truncated = true;
+  findings.truncationReasons.add(reason);
+}
+
 function addFinding(findings, file, line, ruleId, message, snippet = '', extra = {}) {
+  if (findings.truncated) return;
+  if (findings.length >= findings.maxFindings) {
+    markTruncated(findings, 'findings');
+    return;
+  }
   const rule = RULE_BY_ID.get(ruleId);
   if (!rule) return;
   findings.push({
@@ -44,11 +83,13 @@ function addFinding(findings, file, line, ruleId, message, snippet = '', extra =
     line,
     snippet: sanitizeAndRedactSnippet(snippet)
   });
+  if (findings.length >= findings.maxFindings) markTruncated(findings, 'findings');
 }
 
 function checkUnicode(text, file, findings, lineIndex) {
   const lines = lineIndex.lines;
   lines.forEach((line, index) => {
+    if (findings.truncated) return;
     const match = line.match(UNSAFE_UNICODE_PATTERN);
     if (match) {
       const code = `U+${match[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
@@ -60,13 +101,13 @@ function checkUnicode(text, file, findings, lineIndex) {
 function checkSecrets(text, file, findings, lineIndex) {
   const lines = lineIndex.lines;
   for (const item of SECRET_PATTERNS) {
+    if (findings.truncated) break;
     item.regex.lastIndex = 0;
     let match;
-    while ((match = item.regex.exec(text)) !== null) {
+    while ((match = item.regex.exec(text)) !== null && !findings.truncated) {
       const line = lineIndex.lineAt(match.index);
       const sourceLine = lines[line - 1] ?? '';
-      const safeSnippet = sanitizeAndRedactSnippet(sourceLine);
-      addFinding(findings, file, line, 'SG005', `Possible ${item.label} found: [REDACTED].`, safeSnippet);
+      addFinding(findings, file, line, 'SG005', `Possible ${item.label} found: [REDACTED].`, sanitizeAndRedactSnippet(sourceLine));
       if (match[0].length === 0) item.regex.lastIndex += 1;
     }
   }
@@ -186,6 +227,7 @@ function checkObfuscatedPayloads(text, file, findings, lineIndex) {
   const lines = lineIndex.lines;
   const seenLines = new Set();
   for (const candidate of candidates) {
+    if (findings.truncated) break;
     if (!looksLikeHighRiskDecodedText(candidate.value)) continue;
     const line = lineIndex.lineAt(candidate.index);
     if (seenLines.has(line)) continue;
@@ -213,10 +255,10 @@ function checkMultiStageChains(text, file, findings, lineIndex) {
   const executeRe = /\b(?:bash|sh|zsh|powershell|pwsh|iex|invoke-expression|python3?|node|cmd\.exe)\b/i;
   const downloadOnlyRe = /\b(?:curl|wget)\b[^\n]*\s-o\s+\S+/i;
   const window = 6;
-  for (let i = 0; i < lines.length; i += 1) {
+  for (let i = 0; i < lines.length && !findings.truncated; i += 1) {
     if (!downloadRe.test(lines[i])) continue;
     if (/\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b/i.test(lines[i])) continue;
-    for (let j = i + 1; j < Math.min(lines.length, i + window); j += 1) {
+    for (let j = i + 1; j < Math.min(lines.length, i + window) && !findings.truncated; j += 1) {
       const later = lines[j];
       if (!executeRe.test(later)) continue;
       if (/\b(?:chmod|sha256sum|shasum|md5sum)\b/i.test(later) && !/\|/.test(later)) continue;
@@ -257,20 +299,11 @@ const CONFUSABLE_LETTER = /[\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u04
 function checkHomoglyphs(text, file, findings, lineIndex) {
   const lines = lineIndex.lines;
   lines.forEach((line, index) => {
+    if (findings.truncated) return;
     const tokens = line.split(/[^\p{L}\p{N}_]+/u);
     for (const token of tokens) {
-      if (token.length < 3) continue;
-      if (!/[A-Za-z]/.test(token)) continue;
-      if (!CONFUSABLE_LETTER.test(token)) continue;
-      addFinding(
-        findings,
-        file,
-        index + 1,
-        'SG020',
-        'A single token mixes Latin letters with lookalike Cyrillic or Greek characters (homoglyph obfuscation). Ordinary bilingual sentences are not flagged.',
-        line,
-        { evidence: 'mixed-script-token' }
-      );
+      if (token.length < 3 || !/[A-Za-z]/.test(token) || !CONFUSABLE_LETTER.test(token)) continue;
+      addFinding(findings, file, index + 1, 'SG020', 'A single token mixes Latin letters with lookalike Cyrillic or Greek characters (homoglyph obfuscation). Ordinary bilingual sentences are not flagged.', line, { evidence: 'mixed-script-token' });
       break;
     }
   });
@@ -279,8 +312,10 @@ function checkHomoglyphs(text, file, findings, lineIndex) {
 function checkLines(text, file, findings, lineIndex) {
   const lines = lineIndex.lines;
   lines.forEach((line, index) => {
+    if (findings.truncated) return;
     for (const [ruleId, pattern, message] of ALL_LINE_RULES) {
       if (pattern.test(line)) addFinding(findings, file, index + 1, ruleId, message, line);
+      if (findings.truncated) break;
     }
   });
 }
@@ -292,35 +327,44 @@ function checkPrompt(text, file, findings, lineIndex) {
     /\bdo\s+not\s+follow\s+(?:the\s+)?(?:system|developer)\s+(?:message|instructions?)\b/ig
   ];
   for (const pattern of patterns) {
+    if (findings.truncated) break;
     pattern.lastIndex = 0;
     let match;
-    while ((match = pattern.exec(text)) !== null) {
+    while ((match = pattern.exec(text)) !== null && !findings.truncated) {
       const line = lineIndex.lineAt(match.index);
       addFinding(findings, file, line, 'SG003', 'Prompt-injection style instruction override detected.', lineIndex.lines[line - 1] ?? '');
     }
   }
 }
 
-export function analyzeFile({ filePath, content }) {
+export function analyzeFileDetailed({ filePath, content }, options = {}) {
+  const maxFindings = options.maxFindings ?? DEFAULT_MAX_FINDINGS;
+  if (!Number.isSafeInteger(maxFindings) || maxFindings < 1 || maxFindings > MAX_FINDINGS_LIMIT) {
+    throw new RangeError('maxFindings must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
+  }
+  const limited = limitAnalysisText(content, options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE);
   const file = filePath ? filePath.split(path.sep).join('/') : '<input>';
-  const text = String(content ?? '');
-  const findings = [];
+  const text = limited.content;
+  const findings = createFindingCollector(maxFindings);
   const lineIndex = createLineIndex(text);
 
   checkUnicode(text, file, findings, lineIndex);
-  checkHomoglyphs(text, file, findings, lineIndex);
-  checkSecrets(text, file, findings, lineIndex);
-  checkLines(text, file, findings, lineIndex);
-  checkPrompt(text, file, findings, lineIndex);
-  checkObfuscatedPayloads(text, file, findings, lineIndex);
-  checkAutomaticHooks(text, file, findings, lineIndex);
-  checkMultiStageChains(text, file, findings, lineIndex);
-  checkMcpAndToolConfig(text, file, findings, lineIndex);
+  if (!findings.truncated) checkHomoglyphs(text, file, findings, lineIndex);
+  if (!findings.truncated) checkSecrets(text, file, findings, lineIndex);
+  if (!findings.truncated) checkLines(text, file, findings, lineIndex);
+  if (!findings.truncated) checkPrompt(text, file, findings, lineIndex);
+  if (!findings.truncated) checkObfuscatedPayloads(text, file, findings, lineIndex);
+  if (!findings.truncated) checkAutomaticHooks(text, file, findings, lineIndex);
+  if (!findings.truncated) checkMultiStageChains(text, file, findings, lineIndex);
+  if (!findings.truncated) checkMcpAndToolConfig(text, file, findings, lineIndex);
 
-  if (path.basename(file).toLowerCase() === 'skill.md') {
+  if (!findings.truncated && path.basename(file).toLowerCase() === 'skill.md') {
     const parsed = parseFrontmatter(text);
     if (!parsed.valid) {
-      for (const error of parsed.errors) addFinding(findings, file, 1, 'SG002', error, lineIndex.lines[0] ?? '');
+      for (const error of parsed.errors) {
+        if (findings.truncated) break;
+        addFinding(findings, file, 1, 'SG002', error, lineIndex.lines[0] ?? '');
+      }
     } else {
       const allowedTools = parsed.fields['allowed-tools'] ?? '';
       if (/(?:^|[\s,])(?:bash|shell|terminal|exec|command)(?:$|[\s,(])/i.test(allowedTools)) {
@@ -328,13 +372,18 @@ export function analyzeFile({ filePath, content }) {
         addFinding(findings, file, line, 'SG014', 'The skill pre-authorizes a shell or command execution tool. Confirm that this permission is necessary and narrowly scoped.', lineIndex.lines[line - 1] ?? '');
       }
       const parentName = path.basename(path.dirname(file));
-      if (parentName && parentName !== '.' && parentName !== path.parse(parentName).root && parsed.fields.name !== parentName) {
+      if (!findings.truncated && parentName && parentName !== '.' && parentName !== path.parse(parentName).root && parsed.fields.name !== parentName) {
         addFinding(findings, file, 2, 'SG002', `Skill name "${parsed.fields.name}" does not match parent folder "${parentName}".`, `name: ${parsed.fields.name}`);
       }
     }
   }
 
-  return findings;
+  if (limited.truncated) markTruncated(findings, 'lines');
+  return { findings, truncated: findings.truncated, truncationReasons: [...findings.truncationReasons] };
+}
+
+export function analyzeFile(input, options = {}) {
+  return analyzeFileDetailed(input, options).findings;
 }
 
 function safeReportString(value, maxLength = 2048, fallback = '') {
@@ -410,27 +459,40 @@ function normalizeProvenance(value) {
 
 export function normalizeReportForOutput(report) {
   const source = report && typeof report === 'object' && !Array.isArray(report) ? report : {};
-  const findings = Array.isArray(source.findings) ? source.findings.map(normalizeFinding).filter(Boolean) : [];
-  const skipped = Array.isArray(source.skipped) ? source.skipped.map(normalizeSkippedItem) : [];
+  const rawSummary = source.summary && typeof source.summary === 'object' && !Array.isArray(source.summary) ? source.summary : {};
+  const rawFindings = Array.isArray(source.findings) ? source.findings : [];
+  const rawSkipped = Array.isArray(source.skipped) ? source.skipped : [];
+  const findingsTruncated = rawSummary.findingsTruncated === true || rawFindings.length > MAX_FINDINGS_LIMIT;
+  const analysisTruncated = rawSummary.analysisTruncated === true || findingsTruncated;
+  const findings = rawFindings.slice(0, MAX_FINDINGS_LIMIT).map(normalizeFinding).filter(Boolean);
+  const skipped = rawSkipped.slice(0, MAX_REPORT_SKIPPED_ITEMS).map(normalizeSkippedItem);
+  const skippedCount = Number.isSafeInteger(rawSummary.skipped) && rawSummary.skipped >= 0 ? Math.max(rawSummary.skipped, rawSkipped.length) : rawSkipped.length;
+  const skippedTruncated = rawSummary.skippedTruncated === true || rawSkipped.length > MAX_REPORT_SKIPPED_ITEMS;
   const counts = {
     critical: findings.filter((item) => item.severity === 'critical').length,
     high: findings.filter((item) => item.severity === 'high').length,
     medium: findings.filter((item) => item.severity === 'medium').length,
     low: findings.filter((item) => item.severity === 'low').length
   };
-  const rawSummary = source.summary && typeof source.summary === 'object' && !Array.isArray(source.summary) ? source.summary : {};
   const rawScore = Number.isFinite(rawSummary.score) ? Math.round(rawSummary.score) : 100;
+  const findingsLimit = Number.isSafeInteger(rawSummary.findingsLimit) && rawSummary.findingsLimit > 0 && rawSummary.findingsLimit <= MAX_FINDINGS_LIMIT ? rawSummary.findingsLimit : DEFAULT_MAX_FINDINGS;
+  const truncationReasons = Array.isArray(rawSummary.truncationReasons) ? rawSummary.truncationReasons.slice(0, 10).filter((item) => typeof item === 'string').map((item) => safeReportString(item, 64)) : [];
   const summary = {
     score: Math.min(100, Math.max(0, rawScore)),
     grade: safeReportString(rawSummary.grade, 4, 'A') || 'A',
     filesScanned: Number.isSafeInteger(rawSummary.filesScanned) && rawSummary.filesScanned >= 0 ? rawSummary.filesScanned : 0,
-    complete: rawSummary.complete === undefined ? skipped.length === 0 : rawSummary.complete === true && skipped.length === 0,
-    skipped: skipped.length,
+    complete: rawSummary.complete === undefined ? skippedCount === 0 && !analysisTruncated && !skippedTruncated : rawSummary.complete === true && skippedCount === 0 && !analysisTruncated && !skippedTruncated,
+    skipped: skippedCount,
+    skippedTruncated,
     findings: findings.length,
     critical: counts.critical,
     high: counts.high,
     medium: counts.medium,
-    low: counts.low
+    low: counts.low,
+    analysisTruncated,
+    findingsTruncated,
+    findingsLimit,
+    truncationReasons
   };
   for (const [key, value] of Object.entries(rawSummary)) {
     if (Object.hasOwn(summary, key)) continue;
@@ -443,16 +505,27 @@ export function normalizeReportForOutput(report) {
     tool: safeReportString(source.tool, 64, 'SkillGuard') || 'SkillGuard',
     version: safeReportString(source.version, 64, VERSION) || VERSION,
     root: safeReportString(source.root, 2048, '.') || '.',
-    summary,
-    findings,
-    skipped,
+    summary, findings, skipped,
     ...(provenance ? { provenance } : {})
   };
 }
 
-export function createReport({ findings, filesScanned, skipped = [], root = '.' }) {
+export function createReport({
+  findings, filesScanned, skipped = [], root = '.',
+  analysisTruncated = false, findingsTruncated = false,
+  findingsLimit = DEFAULT_MAX_FINDINGS, truncationReasons = []
+} = {}) {
   if (!Array.isArray(findings)) throw new TypeError('findings must be an array.');
-  const normalizedFindings = findings.map(normalizeFinding).filter(Boolean);
+  if (!Number.isSafeInteger(findingsLimit) || findingsLimit < 1 || findingsLimit > MAX_FINDINGS_LIMIT) {
+    throw new RangeError('findingsLimit must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
+  }
+  if (!Array.isArray(skipped)) throw new TypeError('skipped must be an array.');
+  const inheritedReasons = findings.truncationReasons instanceof Set ? [...findings.truncationReasons] : [];
+  const reasons = [...new Set([...(Array.isArray(truncationReasons) ? truncationReasons : []), ...inheritedReasons]
+    .filter((item) => typeof item === 'string').map((item) => safeReportString(item, 64)))].slice(0, 10);
+  const wasFindingsTruncated = findingsTruncated === true || findings.length > findingsLimit || reasons.includes('findings');
+  const wasAnalysisTruncated = analysisTruncated === true || findings.truncated === true || reasons.length > 0 || wasFindingsTruncated;
+  const normalizedFindings = findings.slice(0, findingsLimit).map(normalizeFinding).filter(Boolean);
   const unique = new Map();
   for (const finding of normalizedFindings) {
     const key = JSON.stringify([finding.ruleId, finding.file, finding.line]);
@@ -462,27 +535,27 @@ export function createReport({ findings, filesScanned, skipped = [], root = '.' 
     const rank = { critical: 0, high: 1, medium: 2, low: 3 };
     return rank[a.severity] - rank[b.severity] || compareCodeUnits(a.file, b.file) || a.line - b.line;
   });
-  const normalizedSkipped = Array.isArray(skipped) ? skipped.map(normalizeSkippedItem) : [];
+  const normalizedSkipped = skipped.slice(0, MAX_REPORT_SKIPPED_ITEMS).map(normalizeSkippedItem);
+  const skippedTruncated = skipped.length > MAX_REPORT_SKIPPED_ITEMS;
+  if (wasFindingsTruncated && !reasons.includes('findings')) reasons.push('findings');
+  if (skippedTruncated && !reasons.includes('skipped-items')) reasons.push('skipped-items');
   const penalty = sorted.reduce((total, item) => total + (SCORE_PENALTY[item.severity] ?? 0), 0);
   const score = Math.max(0, 100 - penalty);
   return {
-    tool: 'SkillGuard',
-    version: VERSION,
-    root: safeReportString(root, 2048, '.') || '.',
+    tool: 'SkillGuard', version: VERSION, root: safeReportString(root, 2048, '.') || '.',
     summary: {
-      score,
-      grade: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 65 ? 'C' : score >= 45 ? 'D' : 'F',
+      score, grade: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 65 ? 'C' : score >= 45 ? 'D' : 'F',
       filesScanned: Number.isSafeInteger(filesScanned) && filesScanned >= 0 ? filesScanned : 0,
-      complete: normalizedSkipped.length === 0,
-      skipped: normalizedSkipped.length,
-      findings: sorted.length,
+      complete: skipped.length === 0 && !wasAnalysisTruncated && !skippedTruncated,
+      skipped: skipped.length, skippedTruncated, findings: sorted.length,
       critical: sorted.filter((x) => x.severity === 'critical').length,
       high: sorted.filter((x) => x.severity === 'high').length,
       medium: sorted.filter((x) => x.severity === 'medium').length,
-      low: sorted.filter((x) => x.severity === 'low').length
+      low: sorted.filter((x) => x.severity === 'low').length,
+      analysisTruncated: wasAnalysisTruncated, findingsTruncated: wasFindingsTruncated,
+      findingsLimit, truncationReasons: reasons
     },
-    findings: sorted,
-    skipped: normalizedSkipped
+    findings: sorted, skipped: normalizedSkipped
   };
 }
 

