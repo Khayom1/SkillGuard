@@ -4,7 +4,7 @@ author: 'Khayom Abdurahmonov'
 
 inputs:
   path:
-    description: 'Path to a skill directory or file to audit.'
+    description: 'Relative path to a skill directory or file inside GITHUB_WORKSPACE; traversal and symlink escapes are rejected.'
     required: false
     default: '.'
   fail-on:
@@ -16,13 +16,22 @@ inputs:
     required: false
     default: 'false'
   sarif-file:
-    description: 'Path for the generated SARIF report.'
+    description: 'Relative .sarif output path inside GITHUB_WORKSPACE; existing targets and symlink escapes are rejected.'
     required: false
     default: 'skillguard.sarif'
 
 runs:
   using: composite
   steps:
+    - name: Validate action inputs
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        SKILLGUARD_PATH: ${{ inputs.path }}
+        SKILLGUARD_FAIL_ON: ${{ inputs.fail-on }}
+        SKILLGUARD_SARIF: ${{ inputs.sarif-file }}
+        SKILLGUARD_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+      run: node "$GITHUB_ACTION_PATH/src/action-inputs.js"
     - name: Run SkillGuard
       id: scan
       shell: bash
