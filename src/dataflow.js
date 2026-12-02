@@ -61,59 +61,76 @@ function collectTaintedNames(text, language) {
 /**
  * @returns {Array<{ line: number, message: string, snippet: string }>}
  */
-export function analyzeDataFlow({ filePath, content }) {
+export function analyzeDataFlow({ filePath, content }, options = {}) {
   const findings = [];
-  findings.truncated = false;
-  findings.limitReason = null;
+  const reasons = new Set();
+  Object.defineProperties(findings, {
+    truncated: { value: false, writable: true },
+    limitReason: { value: null, writable: true },
+    truncationReasons: { value: reasons }
+  });
+  const mark = (reason) => {
+    findings.truncated = true;
+    reasons.add(reason);
+    findings.limitReason ??= reason;
+  };
   if (!filePath || !content) return findings;
   const language = isJsOrTs(filePath) ? 'js' : isPython(filePath) ? 'py' : null;
   if (!language) return findings;
 
-  const text = String(content);
-  const lines = text.split(/\r?\n/);
-  const collected = collectTaintedNames(text, language);
+  const maxFindings = options.maxFindings ?? DEFAULT_MAX_FINDINGS;
+  if (!Number.isSafeInteger(maxFindings) || maxFindings < 1 || maxFindings > MAX_FINDINGS_LIMIT) {
+    throw new RangeError('maxFindings must be a positive safe integer no greater than ' + MAX_FINDINGS_LIMIT + '.');
+  }
+  const limited = limitAnalysisText(String(content), options.maxLines ?? MAX_ANALYSIS_LINES_PER_FILE);
+  if (limited.truncated) mark('lines');
+  const lines = limited.content.split(/\r?\n/u);
+  const collected = collectTaintedNames(limited.content, language);
   const tainted = collected.tainted;
   if (collected.truncated) {
-    findings.truncated = true;
-    findings.limitReason = 'tainted-identifier-limit';
+    mark('tainted-identifier-limit');
     return findings;
   }
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     if (!SINK_PATTERNS.some((re) => re.test(line))) continue;
-
     const identifiers = [];
     IDENTIFIER.lastIndex = 0;
     let match;
     while ((match = IDENTIFIER.exec(line)) !== null) {
       identifiers.push(match[0]);
       if (identifiers.length > MAX_IDENTIFIERS_PER_LINE) {
-        findings.truncated = true;
-        findings.limitReason = 'dataflow-token-limit';
+        mark('dataflow-token-limit');
         break;
       }
     }
-    if (findings.truncated) break;
+    if (reasons.has('dataflow-token-limit')) break;
 
+    let finding = null;
     if (JS_SOURCE.test(line) || identifiers.some(isSensitiveName)) {
-      findings.push({
+      finding = {
         line: index + 1,
         message: 'Possible data-flow: secret/environment source reaches a network or execution sink on the same line.',
         snippet: line.slice(0, 180)
-      });
-      continue;
+      };
+    } else {
+      const matchedName = identifiers.find((name) => tainted.has(name));
+      if (matchedName) {
+        finding = {
+          line: index + 1,
+          message: 'Possible data-flow: identifier "' + matchedName + '" (assigned from env/secret-like source) reaches a network or execution sink.',
+          snippet: line.slice(0, 180)
+        };
+      }
     }
-
-    const matchedName = identifiers.find((name) => tainted.has(name));
-    if (!matchedName) continue;
-    findings.push({
-      line: index + 1,
-      message: 'Possible data-flow: identifier "' + matchedName + '" (assigned from env/secret-like source) reaches a network or execution sink.',
-      snippet: line.slice(0, 180)
-    });
+    if (!finding) continue;
+    findings.push(finding);
+    if (findings.length >= maxFindings) {
+      mark('findings');
+      break;
+    }
   }
-
   return findings;
 }
 
