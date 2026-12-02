@@ -141,3 +141,6 @@ Make concurrent work visible. Each contributor must identify itself honestly and
 
 
 - **CI diagnostic (2026-12-02T05:18:00Z):** Exact-head run 240 (`7f267905f9d52259099c1715b67c7e4aafa906c9`) failed all 9 matrix jobs before executing `tests/quality.test.js`: the unsafe-regex test line was split by an incorrectly escaped backreference fixture, causing `SyntaxError: Invalid or unexpected token` at line 241. This is a test-fixture construction error, not a scanner failure. Rebuilt the fixture with an explicitly escaped `\\1` string and verified the resulting source line is single-line. The corrected test blob is ready; run 240 is fully completed, so no CI is active.
+
+
+- **CI diagnostic (2026-12-02T05:20:00Z):** Exact-head run 241 (`923215313f0c289e694a86056529d3539b7392d2`) failed all 9 jobs at `tests/quality.test.js` with `SyntaxError: Unexpected token ','`. The previous test-fixture repair left a duplicate fragment from the malformed backreference line. Rebuilt `tests/quality.test.js` from the pristine pre-change file and appended the complete regression suite using `String.fromCharCode` for backreference/control characters; this removes the malformed fragment and duplicate tests. The scanner/pack source has not yet been fully validated because the test file failed to parse before the suite ran.

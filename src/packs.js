@@ -116,7 +116,7 @@ function validateRuleDefinition(rule, seenIds, patternBudget) {
     throw packError('Rule flags may contain unique i, m, s, and u flags only; stateful g/y flags are not supported.');
   }
   if (hasUnsafeRegexComplexity(rule.pattern)) {
-    throw packError('Rule pattern uses lookaround, backreferences, nested quantifiers, or repeated alternation that may cause excessive backtracking.');
+    throw packError('Rule pattern uses lookaround, backreferences, nested quantifiers, quantified alternation, or multiple unbounded quantifiers that may cause excessive backtracking.');
   }
   let regex;
   try {

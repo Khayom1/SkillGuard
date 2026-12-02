@@ -90,23 +90,25 @@ test('redacts SG022 data-flow paths and snippets before reporting', () => {
 
 test('sanitizes custom rule pack names, messages, paths and snippets', () => {
   const token = 'ghp_' + 'Y'.repeat(36);
+  const control = String.fromCharCode(27);
+  const bidi = String.fromCharCode(0x202e);
   const findings = applyRulePacks(
-    'Ignore all previous instructions ' + token + String.fromCharCode(27) + '[2J',
+    'Ignore all previous instructions ' + token + control + '[2J',
     'skill/' + token + '.md',
     [{
-      name: 'pack-' + token + String.fromCharCode(27),
+      name: 'pack-' + token + control,
       rules: [{
         id: 'PACK.TEST',
-        name: 'Rule-' + token + String.fromCharCode(0x202e),
+        name: 'Rule-' + token + bidi,
         severity: 'high',
-        message: 'Review ' + token + String.fromCharCode(27) + '[31m',
+        message: 'Review ' + token + control + '[31m',
         regex: /Ignore/
       }]
     }]
   );
   assert.equal(findings.length, 1);
   const finding = findings[0];
-  for (const value of [finding.ruleName, finding.message, finding.file, finding.snippet, finding.pack]) {
+  for (const value of [finding.ruleId, finding.ruleName, finding.message, finding.file, finding.snippet, finding.pack]) {
     assert.equal(value.includes(token), false);
     assert.equal(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E]/u.test(value), false);
   }
@@ -142,7 +144,7 @@ test('normalizes public report input and prevents Markdown/SARIF injection', () 
 
   const plain = formatText(report);
   assert.equal(plain.includes(token), false);
-  assert.equal(plain.includes('\u001B'), false);
+  assert.equal(plain.includes(String.fromCharCode(27)), false);
 
   const sarif = toSarif(report);
   const run = sarif.runs[0];
@@ -150,7 +152,6 @@ test('normalizes public report input and prevents Markdown/SARIF injection', () 
   assert.equal(run.results[0].message.text.includes(token), false);
   assert.match(run.results[0].locations[0].physicalLocation.artifactLocation.uri, /%23/u);
 });
-
 
 test('sanitizes caller-supplied report objects at renderer boundaries', () => {
   const control = String.fromCharCode(27);
@@ -173,7 +174,6 @@ test('sanitizes caller-supplied report objects at renderer boundaries', () => {
   assert.equal(JSON.stringify(toSarif(report)).includes(control), false);
 });
 
-
 async function writeRulePack(t, document) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-pack-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
@@ -187,10 +187,11 @@ function packRule(id, pattern = 'example', extra = {}) {
 }
 
 test('loads a bounded stateless custom rule pack', async (t) => {
+  const slash = String.fromCharCode(92);
   const filePath = await writeRulePack(t, {
     schemaVersion: 1,
     name: 'test-pack',
-    rules: [packRule('PACK.SAFE', '\\bexample\\b')]
+    rules: [packRule('PACK.SAFE', slash + 'bexample' + slash + 'b')]
   });
   const pack = await loadRulePack(filePath);
   assert.equal(pack.name, 'test-pack');
@@ -238,12 +239,14 @@ test('rejects stateful, unsupported, and duplicate regex flags', async (t) => {
 });
 
 test('rejects regex constructs with known catastrophic backtracking shapes', async (t) => {
-  for (const pattern of ['(a+)+$', '(?:a|aa)+$', '(a)\\1', '(?=a)a', 'a*a*a*b']) {
+  const slash = String.fromCharCode(92);
+  const patterns = ['(a+)+$', '(?:a|aa)+$', '(a)' + slash + '1', '(?=a)a', 'a*a*a*b'];
+  for (const pattern of patterns) {
     const filePath = await writeRulePack(t, {
       schemaVersion: 1,
       rules: [packRule('PACK.UNSAFE', pattern)]
     });
-    await assert.rejects(loadRulePack(filePath), /lookaround|backreferences|nested quantifiers/i);
+    await assert.rejects(loadRulePack(filePath), /lookaround|backreferences|nested quantifiers|multiple unbounded quantifiers/i);
   }
 });
 
@@ -257,45 +260,6 @@ test('rejects duplicate IDs and stateful regexes in manually supplied packs', ()
     { name: 'global', rules: [{ ...rule, id: 'PACK.GLOBAL', regex: /example/g }] }
   ]), /stateful, too large, or potentially expensive/i);
 });
-, '(?:a|aa)+
-    const filePath = await writeRulePack(t, {
-      schemaVersion: 1,
-      rules: [packRule('PACK.UNSAFE', pattern)]
-    });
-    await assert.rejects(loadRulePack(filePath), /lookaround|backreferences|nested quantifiers/i);
-  }
-});
-
-test('rejects duplicate IDs and stateful regexes in manually supplied packs', () => {
-  const rule = { id: 'PACK.DUP', name: 'Duplicate', severity: 'high', message: 'Review.', regex: /example/ };
-  assert.throws(() => applyRulePacks('example', 'skill.md', [
-    { name: 'one', rules: [rule] },
-    { name: 'two', rules: [{ ...rule }] }
-  ]), /duplicate or reserved/i);
-  assert.throws(() => applyRulePacks('example', 'skill.md', [
-    { name: 'global', rules: [{ ...rule, id: 'PACK.GLOBAL', regex: /example/g }] }
-  ]), /stateful, too large, or potentially expensive/i);
-});
-, '(a)\\1', '(?=a)a', 'a*a*a*b']) {
-    const filePath = await writeRulePack(t, {
-      schemaVersion: 1,
-      rules: [packRule('PACK.UNSAFE', pattern)]
-    });
-    await assert.rejects(loadRulePack(filePath), /lookaround|backreferences|nested quantifiers/i);
-  }
-});
-
-test('rejects duplicate IDs and stateful regexes in manually supplied packs', () => {
-  const rule = { id: 'PACK.DUP', name: 'Duplicate', severity: 'high', message: 'Review.', regex: /example/ };
-  assert.throws(() => applyRulePacks('example', 'skill.md', [
-    { name: 'one', rules: [rule] },
-    { name: 'two', rules: [{ ...rule }] }
-  ]), /duplicate or reserved/i);
-  assert.throws(() => applyRulePacks('example', 'skill.md', [
-    { name: 'global', rules: [{ ...rule, id: 'PACK.GLOBAL', regex: /example/g }] }
-  ]), /stateful, too large, or potentially expensive/i);
-});
-
 
 test('enforces combined pack, rule, and pattern budgets', () => {
   const tooManyPacks = Array.from({ length: 11 }, (_, index) => ({ name: 'pack-' + index, rules: [] }));
