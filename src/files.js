@@ -341,21 +341,3 @@ export async function collectBundlePaths(root, options = {}) {
   }
   return { root: directory, boundaryRoot, files, skipped };
 }
-
-  const maxEntries = options.maxEntries ?? MAX_DIRECTORY_ENTRIES;
-  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > MAX_DIRECTORY_ENTRIES_LIMIT) {
-    throw new Error(`maxEntries must be a positive safe integer no greater than ${MAX_DIRECTORY_ENTRIES_LIMIT}.`);
-  }
-  const absolute = path.resolve(root);
-  const stat = await fs.lstat(absolute);
-  if (stat.isSymbolicLink()) throw new Error('Refusing to create an integrity lock through a symbolic link.');
-  const directory = stat.isDirectory() ? absolute : path.dirname(absolute);
-  const boundaryRoot = stat.isDirectory()
-    ? await fs.realpath(absolute)
-    : await fs.realpath(path.dirname(absolute));
-  const files = [];
-  const skipped = [];
-  if (stat.isFile()) files.push(absolute);
-  else await walk(directory, files, skipped, options.maxFiles ?? 10000, 'all', { maxDirectories: options.maxDirectories ?? 10000, maxDepth: options.maxDepth ?? 40, visited: 0, boundaryRoot, entryBudget: { maxEntries, visited: 0, exhausted: false } });
-  return { root: directory, boundaryRoot, files, skipped };
-}

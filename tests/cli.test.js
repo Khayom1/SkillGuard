@@ -130,7 +130,7 @@ test('CLI shares file, directory, and entry budgets across positional scan paths
   const second = path.join(temp, 'second');
   for (const directory of [first, second]) {
     await fs.mkdir(directory);
-    await fs.writeFile(path.join(directory, 'SKILL.md'), '---\\nname: shared-budget\\ndescription: Shared budget test.\\n---\\n');
+    await fs.writeFile(path.join(directory, 'SKILL.md'), '---\nname: shared-budget\ndescription: Shared budget test.\n---\n');
     await fs.writeFile(path.join(directory, 'reference.md'), '# reference');
   }
 

@@ -232,6 +232,7 @@ test('includes credential dotfiles and common extensionless build files', async 
 });
 
 
+
 test('shares file, directory, and entry budgets across collection calls', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-shared-budget-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -239,7 +240,7 @@ test('shares file, directory, and entry budgets across collection calls', async 
   const second = path.join(root, 'second');
   for (const directory of [first, second]) {
     await fs.mkdir(directory);
-    await fs.writeFile(path.join(directory, 'SKILL.md'), '---\\nname: shared-budget\\ndescription: Shared budget test.\\n---\\n');
+    await fs.writeFile(path.join(directory, 'SKILL.md'), '---\nname: shared-budget\ndescription: Shared budget test.\n---\n');
     await fs.writeFile(path.join(directory, 'reference.md'), '# reference');
   }
 
@@ -248,19 +249,19 @@ test('shares file, directory, and entry budgets across collection calls', async 
   const secondFile = await collectFiles([path.join(second, 'SKILL.md')], { budget: fileBudget });
   assert.equal(firstFile.files.length, 1);
   assert.equal(secondFile.files.length, 0);
-  assert.ok(secondFile.skipped.some((item) => /File limit \\(1\\) reached/.test(item.reason)));
+  assert.ok(secondFile.skipped.some((item) => item.reason.includes('File limit (1) reached')));
 
   const directoryBudget = createCollectionBudget({ maxDirectories: 1 });
   const firstDirectory = await collectFiles([first], { budget: directoryBudget });
   const secondDirectory = await collectFiles([second], { budget: directoryBudget });
   assert.equal(firstDirectory.files.length, 2);
   assert.equal(secondDirectory.files.length, 0);
-  assert.ok(secondDirectory.skipped.some((item) => /Directory limit \\(1\\) reached/.test(item.reason)));
+  assert.ok(secondDirectory.skipped.some((item) => item.reason.includes('Directory limit (1) reached')));
 
   const entryBudget = createCollectionBudget({ maxEntries: 2 });
   const firstEntries = await collectFiles([first], { budget: entryBudget });
   const secondEntries = await collectFiles([second], { budget: entryBudget });
   assert.equal(firstEntries.files.length, 2);
   assert.equal(secondEntries.files.length, 0);
-  assert.ok(secondEntries.skipped.some((item) => /Directory entry limit \\(2\\) reached/.test(item.reason)));
+  assert.ok(secondEntries.skipped.some((item) => item.reason.includes('Directory entry limit (2) reached')));
 });
