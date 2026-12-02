@@ -6,12 +6,62 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import readline from 'node:readline';
 import { VERSION } from './version.js';
 import { analyzeFile, createReport } from './analyze.js';
+import { SEVERITY_ORDER } from './rules.js';
 import { collectFiles } from './files.js';
 import { createIntegrityLock, verifyIntegrityLock } from './integrity.js';
 import { readRegularFile, writeRegularFile } from './safe-fs.js';
+
+const MAX_MCP_MESSAGE_BYTES = 16 * 1024 * 1024;
+const MAX_MCP_HEADER_BYTES = 8 * 1024;
+const MAX_MCP_BUFFER_BYTES = 32 * 1024 * 1024;
+const MAX_PENDING_MCP_MESSAGES = 64;
+const MAX_PENDING_MCP_BYTES = 32 * 1024 * 1024;
+
+
+function isWithinDirectory(root, target) {
+  const relative = path.relative(root, target);
+  return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
+}
+
+async function resolveWorkspacePath(value, label = 'path') {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(label + ' must be a non-empty path string.');
+  }
+  const absolute = path.resolve(value);
+  const workspace = await fs.realpath(process.cwd());
+  const [canonical, stat] = await Promise.all([
+    fs.realpath(absolute),
+    fs.lstat(absolute)
+  ]);
+  if (stat.isSymbolicLink()) throw new Error(label + ' must not be a symbolic link.');
+  if (!stat.isFile() && !stat.isDirectory()) throw new Error(label + ' must be a regular file or directory.');
+  if (!isWithinDirectory(workspace, canonical)) {
+    throw new Error(label + ' must resolve inside the MCP server working directory.');
+  }
+  return { canonical, stat };
+}
+
+async function resolvePathWithin(root, value, label) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(label + ' must be a non-empty path string.');
+  }
+  const absolute = path.resolve(root, value);
+  const parent = await fs.realpath(path.dirname(absolute));
+  if (!isWithinDirectory(root, parent)) {
+    throw new Error(label + ' must be inside the selected skill directory.');
+  }
+  let stat = null;
+  try {
+    stat = await fs.lstat(absolute);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (stat?.isSymbolicLink()) throw new Error(label + ' must not be a symbolic link.');
+  if (stat && !stat.isFile()) throw new Error(label + ' must be a regular file.');
+  return absolute;
+}
 
 function send(message) {
   const body = JSON.stringify(message);
@@ -24,11 +74,11 @@ function toolList() {
     tools: [
       {
         name: 'skillguard_scan',
-        description: 'Offline static security scan of an AI agent skill path. Never executes content.',
+        description: 'Offline static security scan of a path inside the MCP server working directory. Never executes content.',
         inputSchema: {
           type: 'object',
           properties: {
-            path: { type: 'string', description: 'Skill directory or file path' },
+            path: { type: 'string', description: 'Skill directory or file path inside the MCP server working directory' },
             failOn: { type: 'string', enum: ['critical', 'high', 'medium', 'low', 'none'], default: 'high' }
           },
           required: ['path']
@@ -41,7 +91,7 @@ function toolList() {
           type: 'object',
           properties: {
             path: { type: 'string' },
-            lock: { type: 'string', description: 'Optional lock file path' }
+            lock: { type: 'string', description: 'Optional lock file path relative to the selected skill directory' }
           },
           required: ['path']
         }
@@ -53,7 +103,7 @@ function toolList() {
           type: 'object',
           properties: {
             path: { type: 'string' },
-            output: { type: 'string' }
+            output: { type: 'string', description: 'Optional output path relative to the selected skill directory; its parent directory must already exist' }
           },
           required: ['path']
         }
@@ -63,35 +113,44 @@ function toolList() {
 }
 
 async function callTool(name, args = {}) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    throw new Error('Tool arguments must be an object.');
+  }
+
   if (name === 'skillguard_scan') {
-    const target = path.resolve(args.path ?? '.');
+    const { canonical: target } = await resolveWorkspacePath(args.path, 'path');
+    const failOn = args.failOn ?? 'high';
+    if (!Object.hasOwn(SEVERITY_ORDER, failOn)) throw new Error('failOn must be critical, high, medium, low, or none.');
     const { files, skipped } = await collectFiles([target], {});
     const findings = files.flatMap((file) => analyzeFile({
       filePath: path.relative(process.cwd(), file.filePath),
       content: file.content
     }));
     const report = createReport({ findings, filesScanned: files.length, skipped, root: target });
+    report.summary.failOn = failOn;
+    report.summary.thresholdExceeded = failOn !== 'none' && findings.some((finding) => SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[failOn]);
     return { content: [{ type: 'text', text: JSON.stringify(report, null, 2) }] };
   }
   if (name === 'skillguard_lock') {
-    const root = path.resolve(args.path ?? '.');
-    const output = path.resolve(args.output ?? path.join(root, '.skillguard.lock.json'));
-    const lock = await createIntegrityLock(root, { exclude: [output] });
-    await fs.mkdir(path.dirname(output), { recursive: true });
-    await writeRegularFile(output, `${JSON.stringify(lock, null, 2)}\n`, { encoding: 'utf8' });
+    const resolved = await resolveWorkspacePath(args.path, 'path');
+    if (!resolved.stat.isDirectory()) throw new Error('The lock tool expects a skill directory.');
+    const output = await resolvePathWithin(resolved.canonical, args.output ?? '.skillguard.lock.json', 'output');
+    const lock = await createIntegrityLock(resolved.canonical, { exclude: [output] });
+    await writeRegularFile(output, JSON.stringify(lock, null, 2) + '\n', { encoding: 'utf8' });
     return { content: [{ type: 'text', text: JSON.stringify({ output, files: lock.files.length }, null, 2) }] };
   }
   if (name === 'skillguard_verify') {
-    const root = path.resolve(args.path ?? '.');
-    const lockPath = path.resolve(args.lock ?? path.join(root, '.skillguard.lock.json'));
-    const lockRead = await readRegularFile(lockPath, { maxBytes: 16 * 1024 * 1024 });
+    const resolved = await resolveWorkspacePath(args.path, 'path');
+    if (!resolved.stat.isDirectory()) throw new Error('The verify tool expects a skill directory.');
+    const lockPath = await resolvePathWithin(resolved.canonical, args.lock ?? '.skillguard.lock.json', 'lock');
+    const lockRead = await readRegularFile(lockPath, { maxBytes: 16 * 1024 * 1024, allowedRoot: resolved.canonical });
+    if (lockRead.oversized) throw new Error('Lock file exceeds the 16 MiB safety limit.');
     const lock = JSON.parse(lockRead.bytes.toString('utf8'));
-    const result = await verifyIntegrityLock(root, lock, { exclude: [lockPath] });
+    const result = await verifyIntegrityLock(resolved.canonical, lock, { exclude: [lockPath] });
     return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
   }
-  throw new Error(`Unknown tool: ${name}`);
+  throw new Error('Unknown tool: ' + name);
 }
-
 async function handleMessage(message) {
   if (!message || typeof message !== 'object') return;
   const { id, method, params } = message;
@@ -133,35 +192,117 @@ async function handleMessage(message) {
 }
 
 async function main() {
-  // Support both Content-Length framed MCP and newline-delimited JSON for simple clients
   let buffer = Buffer.alloc(0);
-  process.stdin.on('data', async (chunk) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    while (true) {
+  let messageQueue = Promise.resolve();
+  let pendingBytes = 0;
+  let pendingMessages = 0;
+  let stopped = false;
+
+  const stopInput = (reason) => {
+    if (stopped) return;
+    stopped = true;
+    buffer = Buffer.alloc(0);
+    process.stderr.write('SkillGuard MCP: ' + reason + '\n');
+    process.stdin.pause();
+  };
+
+  const enqueueBody = (body) => {
+    const byteLength = Buffer.byteLength(body, 'utf8');
+    if (
+      pendingMessages >= MAX_PENDING_MCP_MESSAGES ||
+      pendingBytes + byteLength > MAX_PENDING_MCP_BYTES
+    ) {
+      stopInput('Too many pending MCP messages; input was paused.');
+      return;
+    }
+    pendingMessages += 1;
+    pendingBytes += byteLength;
+    messageQueue = messageQueue.then(async () => {
+      try {
+        let message;
+        try {
+          message = JSON.parse(body);
+        } catch {
+          send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+          return;
+        }
+        await handleMessage(message);
+      } catch (error) {
+        process.stderr.write('SkillGuard MCP: ' + error.message + '\n');
+      } finally {
+        pendingMessages -= 1;
+        pendingBytes -= byteLength;
+      }
+    });
+  };
+
+  const parseBufferedInput = () => {
+    while (!stopped) {
       const headerEnd = buffer.indexOf('\r\n\r\n');
       if (headerEnd !== -1) {
+        if (headerEnd > MAX_MCP_HEADER_BYTES) {
+          stopInput('MCP header exceeds 8 KiB.');
+          return;
+        }
         const header = buffer.subarray(0, headerEnd).toString('utf8');
-        const match = /Content-Length:\s*(\d+)/i.exec(header);
+        const contentLengthHeaders = header.split('\r\n')
+          .filter((line) => /^content-length\s*:/i.test(line));
+        if (contentLengthHeaders.length !== 1) {
+          stopInput('Each framed MCP message must contain exactly one Content-Length header.');
+          return;
+        }
+        const match = /^content-length\s*:\s*(\d+)\s*$/i.exec(contentLengthHeaders[0]);
         if (!match) {
-          buffer = buffer.subarray(headerEnd + 4);
-          continue;
+          stopInput('MCP Content-Length header is invalid.');
+          return;
         }
         const length = Number(match[1]);
-        const start = headerEnd + 4;
-        if (buffer.length < start + length) return;
-        const body = buffer.subarray(start, start + length).toString('utf8');
-        buffer = buffer.subarray(start + length);
-        try { await handleMessage(JSON.parse(body)); } catch { /* ignore malformed */ }
+        if (!Number.isSafeInteger(length) || length < 0 || length > MAX_MCP_MESSAGE_BYTES) {
+          stopInput('MCP message length is invalid or exceeds ' + MAX_MCP_MESSAGE_BYTES + ' bytes.');
+          return;
+        }
+        const bodyStart = headerEnd + 4;
+        if (buffer.length < bodyStart + length) return;
+        const body = buffer.subarray(bodyStart, bodyStart + length).toString('utf8');
+        buffer = buffer.subarray(bodyStart + length);
+        enqueueBody(body);
         continue;
       }
-      // newline-delimited fallback
-      const nl = buffer.indexOf('\n');
-      if (nl === -1) return;
-      const line = buffer.subarray(0, nl).toString('utf8').trim();
-      buffer = buffer.subarray(nl + 1);
-      if (!line) continue;
-      try { await handleMessage(JSON.parse(line)); } catch { /* ignore */ }
+
+      const prefix = buffer.subarray(0, Math.min(buffer.length, 64)).toString('ascii').trimStart().toLowerCase();
+      const firstLine = prefix.split(/\r?\n/, 1)[0] ?? '';
+      if (/^[a-z][a-z0-9-]*\s*:/.test(firstLine)) {
+        if (buffer.length > MAX_MCP_HEADER_BYTES) stopInput('MCP header exceeds 8 KiB.');
+        return;
+      }
+
+      const newline = buffer.indexOf('\n');
+      if (newline !== -1) {
+        if (newline > MAX_MCP_MESSAGE_BYTES) {
+          stopInput('MCP message exceeds ' + MAX_MCP_MESSAGE_BYTES + ' bytes.');
+          return;
+        }
+        const line = buffer.subarray(0, newline).toString('utf8').trim();
+        buffer = buffer.subarray(newline + 1);
+        if (line) enqueueBody(line);
+        continue;
+      }
+      if (buffer.length > MAX_MCP_MESSAGE_BYTES) {
+        stopInput('MCP message exceeds ' + MAX_MCP_MESSAGE_BYTES + ' bytes.');
+        return;
+      }
+      return;
     }
+  };
+
+  process.stdin.on('data', (chunk) => {
+    if (stopped) return;
+    if (buffer.length + chunk.length > MAX_MCP_BUFFER_BYTES) {
+      stopInput('Buffered MCP input exceeds 32 MiB.');
+      return;
+    }
+    buffer = Buffer.concat([buffer, chunk]);
+    parseBufferedInput();
   });
 }
 

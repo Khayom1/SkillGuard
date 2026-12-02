@@ -169,13 +169,13 @@ test('CLI refuses symlink report outputs without modifying their targets', async
 });
 
 test('MCP integrity lock refuses symlink outputs without modifying their targets', async (t) => {
-  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-mcp-output-link-'));
+  const temp = await fs.mkdtemp(path.join(root, '.skillguard-mcp-output-link-'));
   t.after(() => fs.rm(temp, { recursive: true, force: true }));
   const skill = path.join(temp, 'skill');
   await fs.mkdir(skill);
   await fs.writeFile(path.join(skill, 'SKILL.md'), '---\nname: demo-skill\ndescription: Demo skill.\n---\n');
   const target = path.join(temp, 'target.json');
-  const output = path.join(temp, 'lock.json');
+  const output = path.join(skill, 'lock.json');
   await fs.writeFile(target, 'keep this file');
   await fs.symlink(target, output);
 
@@ -183,17 +183,11 @@ test('MCP integrity lock refuses symlink outputs without modifying their targets
     jsonrpc: '2.0',
     id: 1,
     method: 'tools/call',
-    params: {
-      name: 'skillguard_lock',
-      arguments: { path: skill, output }
-    }
+    params: { name: 'skillguard_lock', arguments: { path: skill, output } }
   });
-  const frame = `Content-Length: ${Buffer.byteLength(request, 'utf8')}\r\n\r\n${request}`;
+  const frame = 'Content-Length: ' + Buffer.byteLength(request, 'utf8') + '\r\n\r\n' + request;
   const result = spawnSync(process.execPath, [cli, 'mcp'], {
-    cwd: root,
-    input: frame,
-    encoding: 'utf8',
-    timeout: 10000
+    cwd: root, input: frame, encoding: 'utf8', timeout: 10000
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
@@ -206,4 +200,100 @@ test('MCP integrity lock refuses symlink outputs without modifying their targets
   assert.equal(response.id, 1);
   assert.match(response.error?.message ?? '', /symbolic link/i);
   assert.equal(await fs.readFile(target, 'utf8'), 'keep this file');
+});
+
+test('MCP scan rejects paths outside its working directory', async (t) => {
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-mcp-outside-'));
+  t.after(() => fs.rm(outside, { recursive: true, force: true }));
+  await fs.writeFile(path.join(outside, 'secret.txt'), 'PRIVATE TEST DATA');
+  const request = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: { name: 'skillguard_scan', arguments: { path: outside } }
+  });
+  const frame = 'Content-Length: ' + Buffer.byteLength(request, 'utf8') + '\r\n\r\n' + request;
+  const result = spawnSync(process.execPath, [cli, 'mcp'], {
+    cwd: root, input: frame, encoding: 'utf8', timeout: 10000
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const separator = result.stdout.indexOf('\r\n\r\n');
+  assert.notEqual(separator, -1, result.stdout);
+  const header = result.stdout.slice(0, separator);
+  const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
+  const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
+  assert.equal(response.id, 2);
+  assert.match(response.error?.message ?? '', /working directory/i);
+  assert.equal(result.stdout.includes('PRIVATE TEST DATA'), false);
+});
+
+test('MCP lock output must remain inside the selected skill directory', async (t) => {
+  const temp = await fs.mkdtemp(path.join(root, '.skillguard-mcp-output-boundary-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const skill = path.join(temp, 'skill');
+  await fs.mkdir(skill);
+  await fs.writeFile(path.join(skill, 'SKILL.md'), '---\nname: demo-skill\ndescription: Demo skill.\n---\n');
+  const output = path.join(temp, 'lock.json');
+  await fs.writeFile(output, 'keep this file');
+  const request = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name: 'skillguard_lock', arguments: { path: skill, output } }
+  });
+  const frame = 'Content-Length: ' + Buffer.byteLength(request, 'utf8') + '\r\n\r\n' + request;
+  const result = spawnSync(process.execPath, [cli, 'mcp'], {
+    cwd: root, input: frame, encoding: 'utf8', timeout: 10000
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const separator = result.stdout.indexOf('\r\n\r\n');
+  assert.notEqual(separator, -1, result.stdout);
+  const header = result.stdout.slice(0, separator);
+  const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
+  const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
+  assert.equal(response.id, 3);
+  assert.match(response.error?.message ?? '', /inside the selected skill directory/i);
+  assert.equal(await fs.readFile(output, 'utf8'), 'keep this file');
+});
+
+test('MCP server rejects oversized Content-Length headers', () => {
+  const frame = 'Content-Length: ' + String(Number.MAX_SAFE_INTEGER + 1) + '\r\n\r\n';
+  const result = spawnSync(process.execPath, [cli, 'mcp'], {
+    cwd: root, input: frame, encoding: 'utf8', timeout: 5000
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /MCP message length is invalid/i);
+});
+
+
+test('MCP scan reports whether the requested failOn threshold is exceeded', async () => {
+  const request = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'tools/call',
+    params: {
+      name: 'skillguard_scan',
+      arguments: { path: path.join(root, 'examples', 'risky-skill'), failOn: 'high' }
+    }
+  });
+  const frame = 'Content-Length: ' + Buffer.byteLength(request, 'utf8') + '\r\n\r\n' + request;
+  const result = spawnSync(process.execPath, [cli, 'mcp'], {
+    cwd: root, input: frame, encoding: 'utf8', timeout: 10000
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const separator = result.stdout.indexOf('\r\n\r\n');
+  assert.notEqual(separator, -1, result.stdout);
+  const header = result.stdout.slice(0, separator);
+  const length = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
+  const response = JSON.parse(result.stdout.slice(separator + 4, separator + 4 + length));
+  assert.equal(response.id, 4);
+  assert.equal(response.error, undefined);
+  const report = JSON.parse(response.result.content[0].text);
+  assert.equal(report.summary.failOn, 'high');
+  assert.equal(report.summary.thresholdExceeded, true);
 });

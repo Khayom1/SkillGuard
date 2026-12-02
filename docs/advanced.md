@@ -111,3 +111,7 @@ Exposes tools over stdio JSON-RPC (MCP-compatible framing):
 - `skillguard_lock`
 
 Configure your agent host to run `skillguard mcp` as a local MCP server. No network egress is performed by the server itself.
+
+- Start the server with its working directory set to the workspace containing the skill bundles; scan inputs must resolve inside that directory and the final input path cannot be a symbolic link.
+- Integrity lock and verification paths are relative to the selected skill directory and cannot escape it. The lock output's parent directory must already exist.
+- Content-Length-framed and newline-delimited messages are limited to 16 MiB; headers are limited to 8 KiB. Tool calls are processed sequentially to avoid overlapping filesystem operations.
