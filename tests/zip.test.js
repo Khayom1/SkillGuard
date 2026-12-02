@@ -569,3 +569,47 @@ test('CLI shares the total scan byte budget across multiple ZIP archives', async
   assert.equal(report.summary.complete, false);
   assert.ok(report.skipped.some((item) => /ZIP uncompressed total size limit reached|Total scan byte limit/.test(item.reason)));
 });
+
+
+test('rejects invalid and raised ZIP resource limits before reading an archive', async () => {
+  const missingArchive = path.join(os.tmpdir(), 'skillguard-missing-limits-fixture.zip');
+  const cases = [
+    ['maxEntries', Number.NaN],
+    ['maxEntries', Number.POSITIVE_INFINITY],
+    ['maxEntries', 2001],
+    ['maxUncompressedFile', Number.NaN],
+    ['maxUncompressedFile', Number.POSITIVE_INFINITY],
+    ['maxUncompressedFile', 2 * 1024 * 1024 + 1],
+    ['maxCompressedFile', Number.NaN],
+    ['maxCompressedFile', Number.POSITIVE_INFINITY],
+    ['maxCompressedFile', 4 * 1024 * 1024 + 1],
+    ['maxUncompressedTotal', Number.NaN],
+    ['maxUncompressedTotal', Number.POSITIVE_INFINITY],
+    ['maxUncompressedTotal', 32 * 1024 * 1024 + 1],
+    ['maxArchiveBytes', Number.NaN],
+    ['maxArchiveBytes', Number.POSITIVE_INFINITY],
+    ['maxArchiveBytes', 40 * 1024 * 1024 + 1]
+  ];
+
+  for (const [name, value] of cases) {
+    await assert.rejects(
+      () => readZipTextMembers(missingArchive, { [name]: value }),
+      new RegExp(name)
+    );
+  }
+});
+
+test('allows callers to lower ZIP budgets without raising built-in ceilings', async (t) => {
+  const archivePath = await writeArchive(t, [
+    { name: 'small.txt', content: 'ok' }
+  ]);
+  const result = await readZipTextMembers(archivePath, {
+    maxEntries: 1,
+    maxUncompressedFile: 8,
+    maxUncompressedTotal: 8,
+    maxCompressedFile: 32,
+    maxArchiveBytes: 1024
+  });
+  assert.deepEqual(result.members.map((item) => item.filePath), ['small.txt']);
+  assert.equal(result.members[0].content, 'ok');
+});

@@ -50,6 +50,24 @@ const DEFAULTS = Object.freeze({
   maxArchiveBytes: 40 * 1024 * 1024
 });
 
+function normalizeLimits(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new TypeError('ZIP options must be an object.');
+  }
+  const limits = {};
+  for (const [name, ceiling] of Object.entries(DEFAULTS)) {
+    const value = options[name] === undefined ? ceiling : options[name];
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(name + ' must be a non-negative safe integer.');
+    }
+    if (value > ceiling) {
+      throw new RangeError(name + ' cannot exceed the built-in safety ceiling of ' + ceiling + '.');
+    }
+    limits[name] = value;
+  }
+  return limits;
+}
+
 function readU16(buf, offset) {
   return buf.readUInt16LE(offset);
 }
@@ -319,9 +337,10 @@ function validateLocalRecord(buf, {
  * Read a ZIP archive into memory and return text members only.
  * Never writes extracted files to disk. Rejects traversal, symlinks (via external attrs when present),
  * oversized entries, and zip bombs via aggregate uncompressed limits.
+ * Per-call limits may only reduce these built-in ceilings; invalid or larger values are rejected.
  */
 export async function readZipTextMembers(archivePath, options = {}) {
-  const limits = { ...DEFAULTS, ...options };
+  const limits = normalizeLimits(options);
   const absolute = path.resolve(archivePath);
   const archive = await readRegularFile(absolute, { maxBytes: limits.maxArchiveBytes, allowedRoot: options.allowedRoot });
   if (archive.oversized) throw new Error(`ZIP exceeds max archive size (${limits.maxArchiveBytes} bytes).`);
