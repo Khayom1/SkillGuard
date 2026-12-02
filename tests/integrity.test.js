@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createIntegrityLock, verifyIntegrityLock } from '../src/integrity.js';
+import { compareCodeUnits } from '../src/order.js';
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-'));
@@ -119,4 +120,12 @@ test('integrity locks include dependency files but exclude Git metadata', async 
   const lock = await createIntegrityLock(root);
   assert.ok(lock.files.some((item) => item.path === 'node_modules/demo/index.js'));
   assert.equal(lock.files.some((item) => item.path.startsWith('.git/')), false);
+});
+
+
+test('serializes integrity entries in locale-independent code-unit order', async (t) => {
+  const root = await fixture(t);
+  for (const name of ['z.txt', 'é.txt', 'a.txt', 'A.txt', '🛡️.txt']) await fs.writeFile(path.join(root, name), name);
+  const lock = await createIntegrityLock(root);
+  assert.deepEqual(lock.files.map((entry) => entry.path), ['A.txt', 'SKILL.md', 'a.txt', 'asset.bin', 'scripts/run.sh', 'z.txt', 'é.txt', '🛡️.txt']);
 });

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { compareCodeUnits } from './order.js';
 import { readRegularFile } from './safe-fs.js';
 
 export const MAX_FILE_BYTES = 1024 * 1024;
@@ -125,7 +126,7 @@ async function readDirectoryEntries(directory, budget, skipped) {
     skipped.push({ file: directory, reason: 'Cannot read directory: ' + error.message });
     return null;
   }
-  entries.sort((a, b) => a.name.localeCompare(b.name));
+  entries.sort((a, b) => compareCodeUnits(a.name, b.name));
   return entries;
 }
 

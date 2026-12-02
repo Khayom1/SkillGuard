@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { compareCodeUnits } from './order.js';
 import { parseFrontmatter } from './frontmatter.js';
 import { RULES, SCORE_PENALTY } from './rules.js';
 import { VERSION } from './version.js';
@@ -438,7 +439,7 @@ export function createReport({ findings, filesScanned, skipped = [], root = '.' 
   }
   const sorted = [...unique.values()].sort((a, b) => {
     const rank = { critical: 0, high: 1, medium: 2, low: 3 };
-    return rank[a.severity] - rank[b.severity] || a.file.localeCompare(b.file) || a.line - b.line;
+    return rank[a.severity] - rank[b.severity] || compareCodeUnits(a.file, b.file) || a.line - b.line;
   });
   const normalizedSkipped = Array.isArray(skipped) ? skipped.map(normalizeSkippedItem) : [];
   const penalty = sorted.reduce((total, item) => total + (SCORE_PENALTY[item.severity] ?? 0), 0);

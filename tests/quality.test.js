@@ -8,6 +8,7 @@ import { analyzeFile } from '../src/analyze.js';
 import { formatText, toMarkdown, toSarif } from '../src/reporters.js';
 import { applyRulePacks, loadRulePack } from '../src/packs.js';
 import { createReport } from '../src/scanner.js';
+import { compareCodeUnits } from '../src/order.js';
 
 test('flags a mixed-script homoglyph token and ignores a bilingual sentence', () => {
   const mixed = analyzeCore({
@@ -284,4 +285,15 @@ test('enforces combined pack, rule, and pattern budgets', () => {
     }))
   }];
   assert.throws(() => applyRulePacks('x', 'skill.md', tooMuchPatternSource), /Combined rule pattern length exceeds/i);
+});
+
+
+test('sorts report findings with locale-independent UTF-16 code-unit ordering', () => {
+  const paths = ['z.md', 'é.md', 'a.md', 'A.md', '🛡️.md'];
+  assert.deepEqual([...paths].sort(compareCodeUnits), ['A.md', 'a.md', 'z.md', 'é.md', '🛡️.md']);
+  const report = createReport({
+    findings: paths.map((file) => ({ ruleId: 'PACK.ORDER', severity: 'low', message: 'Review this file.', file, line: 1 })),
+    filesScanned: paths.length
+  });
+  assert.deepEqual(report.findings.map((finding) => finding.file), ['A.md', 'a.md', 'z.md', 'é.md', '🛡️.md']);
 });

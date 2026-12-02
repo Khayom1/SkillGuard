@@ -4,7 +4,7 @@ All advanced features remain **offline** and **never execute** scanned content.
 
 ## Bounded filesystem discovery
 
-Filesystem traversal uses asynchronous directory handles instead of materializing an unbounded directory listing. Entries are sorted only after a directory has been read completely within the configured budget, preserving deterministic processing for directories that fit.
+Filesystem traversal uses asynchronous directory handles instead of materializing an unbounded directory listing. Entries are sorted only after a directory has been read completely within the configured budget, preserving deterministic processing for directories that fit. Directory entries, report paths, and integrity-manifest paths use locale-independent UTF-16 code-unit ordering so generated output does not vary with the host locale.
 
 - `--max-entries` defaults to `100000` directory entries across all filesystem roots in one CLI scan invocation
 - The configurable hard maximum is `1000000` entries

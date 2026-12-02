@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { collectFiles, createCollectionBudget } from '../src/files.js';
+import { compareCodeUnits } from '../src/order.js';
 import { readRegularFile, writeRegularFile } from '../src/safe-fs.js';
 
 test('enforces maxFiles across multiple explicit file inputs', async (t) => {
@@ -356,4 +357,14 @@ test('safe output writes preserve writable modes and refuse read-only files', as
   await assert.rejects(() => writeRegularFile(output, 'must not replace'), /read-only/i);
   assert.equal(await fs.readFile(output, 'utf8'), 'updated');
   await fs.chmod(output, 0o644);
+});
+
+
+test('orders discovered paths with locale-independent UTF-16 code-unit ordering', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'skillguard-order-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const names = ['z.md', 'é.md', 'a.md', 'A.md', '🛡️.md'];
+  for (const name of names) await fs.writeFile(path.join(root, name), 'safe content');
+  const result = await collectFiles([root]);
+  assert.deepEqual(result.files.map((item) => path.basename(item.filePath)), ['A.md', 'a.md', 'z.md', 'é.md', '🛡️.md']);
 });

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { compareCodeUnits } from './order.js';
 import { collectBundlePaths } from './files.js';
 import { readRegularFile } from './safe-fs.js';
 import { VERSION } from './version.js';
@@ -37,7 +38,7 @@ export async function createIntegrityLock(rootPath, options = {}) {
     });
   }
   if (skipped.length) throw new Error(`Cannot create a reliable lock: ${skipped.length} file-system item(s) were skipped (for example, symbolic links, oversized files, or unreadable paths).`);
-  entries.sort((a, b) => a.path.localeCompare(b.path));
+  entries.sort((a, b) => compareCodeUnits(a.path, b.path));
   return {
     schemaVersion: LOCK_VERSION,
     tool: { name: 'SkillGuard', version: VERSION },
@@ -85,8 +86,8 @@ export async function verifyIntegrityLock(rootPath, lock, options = {}) {
     valid: changed.length === 0 && added.length === 0 && missing.length === 0,
     summary: { expected: expectedByPath.size, current: currentByPath.size, changed: changed.length, added: added.length, missing: missing.length },
     changed,
-    added: added.sort(),
-    missing: missing.sort(),
+    added: added.sort(compareCodeUnits),
+    missing: missing.sort(compareCodeUnits),
     skipped: current.skipped
   };
 }
