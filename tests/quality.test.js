@@ -481,7 +481,7 @@ test('bounds direct analyzer inputs by UTF-8 bytes as well as lines', () => {
   }, { maxBytes: 32 });
   assert.equal(dataFlow.length, 0);
   assert.equal(dataFlow.truncated, true);
-  assert.ok(dataFlow.truncationReasons.includes('bytes'));
+  assert.ok(dataFlow.truncationReasons.has('bytes'));
 
   const packResult = applyRulePacksDetailed('a'.repeat(32) + '\\nMATCH', 'sample.md', [{
     name: 'byte-limit',
