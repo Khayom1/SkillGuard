@@ -179,12 +179,15 @@ async function handleMessage(message) {
   const hasId = isObject && Object.hasOwn(message, 'id');
   const id = hasId ? message.id : null;
   const validId = !hasId || typeof id === 'string' || typeof id === 'number' || id === null;
+  const hasParams = isObject && Object.hasOwn(message, 'params');
+  const validParams = !hasParams || (message.params !== null && typeof message.params === 'object');
   const responseId = validId ? id : null;
   if (
     !isObject ||
     message.jsonrpc !== '2.0' ||
     typeof message.method !== 'string' ||
-    !validId
+    !validId ||
+    !validParams
   ) {
     await send({ jsonrpc: '2.0', id: responseId, error: { code: -32600, message: 'Invalid Request' } });
     return;
@@ -212,6 +215,11 @@ async function handleMessage(message) {
   if (method === 'tools/call') {
     if (!hasId) return;
     if (!params || typeof params !== 'object' || Array.isArray(params) || typeof params.name !== 'string') {
+      await send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params' } });
+      return;
+    }
+    const args = params.arguments;
+    if (args !== undefined && (!args || typeof args !== 'object' || Array.isArray(args))) {
       await send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params' } });
       return;
     }
