@@ -1,3 +1,4 @@
+import { analyzeDataFlow, MAX_TAINTED_IDENTIFIERS } from '../src/dataflow.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -303,4 +304,25 @@ test('sorts report findings with locale-independent UTF-16 code-unit ordering', 
 test('renders Unicode line separators and bidi format controls visibly', () => {
   const unsafe = 'before\u2028middle\u2029\u061C\u206Aafter';
   assert.equal(sanitizeAndRedactText(unsafe), 'before[U+2028]middle[U+2029][U+061C][U+206A]after');
+});
+
+
+test('data-flow matching is token-based and caps tainted identifiers', () => {
+  const falsePositive = analyzeDataFlow({
+    filePath: 'sample.js',
+    content: 'const token = process.env.TOKEN;\nfetch(tokenSuffix);'
+  });
+  assert.equal(falsePositive.length, 0);
+
+  const assignments = Array.from(
+    { length: MAX_TAINTED_IDENTIFIERS + 1 },
+    (_, index) => 'const secret' + index + ' = process.env.SECRET' + index + ';'
+  );
+  const bounded = analyzeDataFlow({
+    filePath: 'sample.js',
+    content: assignments.join('\n') + '\nfetch(secret' + MAX_TAINTED_IDENTIFIERS + ');'
+  });
+  assert.equal(bounded.truncated, true);
+  assert.equal(bounded.limitReason, 'tainted-identifier-limit');
+  assert.ok(bounded.length <= MAX_TAINTED_IDENTIFIERS);
 });

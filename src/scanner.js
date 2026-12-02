@@ -8,6 +8,28 @@ export { sanitizeAndRedactText, sanitizeAndRedactSnippet } from './sanitize.js';
 
 const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 
+function createLineIndex(text) {
+  const starts = [0];
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) === 10) starts.push(index + 1);
+  }
+  const lines = text.split(/\r?\n/);
+  return {
+    lines,
+    lineAt(index) {
+      const position = Number.isFinite(index) ? Math.max(0, Math.min(text.length, index)) : 0;
+      let low = 0;
+      let high = starts.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (starts[middle] <= position) low = middle + 1;
+        else high = middle;
+      }
+      return Math.max(1, low);
+    }
+  };
+}
+
 function addFinding(findings, file, line, ruleId, message, snippet = '', extra = {}) {
   const rule = RULE_BY_ID.get(ruleId);
   if (!rule) return;
@@ -24,8 +46,8 @@ function addFinding(findings, file, line, ruleId, message, snippet = '', extra =
   });
 }
 
-function checkUnicode(text, file, findings) {
-  const lines = text.split(/\r?\n/);
+function checkUnicode(text, file, findings, lineIndex) {
+  const lines = lineIndex.lines;
   lines.forEach((line, index) => {
     const match = line.match(UNSAFE_UNICODE_PATTERN);
     if (match) {
@@ -35,13 +57,13 @@ function checkUnicode(text, file, findings) {
   });
 }
 
-function checkSecrets(text, file, findings) {
-  const lines = text.split(/\r?\n/);
+function checkSecrets(text, file, findings, lineIndex) {
+  const lines = lineIndex.lines;
   for (const item of SECRET_PATTERNS) {
     item.regex.lastIndex = 0;
     let match;
     while ((match = item.regex.exec(text)) !== null) {
-      const line = text.slice(0, match.index).split('\n').length;
+      const line = lineIndex.lineAt(match.index);
       const sourceLine = lines[line - 1] ?? '';
       const safeSnippet = sanitizeAndRedactSnippet(sourceLine);
       addFinding(findings, file, line, 'SG005', `Possible ${item.label} found: [REDACTED].`, safeSnippet);
@@ -129,7 +151,7 @@ function decodeBase64Candidate(value, encoding = 'utf8') {
   return decoded;
 }
 
-function checkObfuscatedPayloads(text, file, findings) {
+function checkObfuscatedPayloads(text, file, findings, lineIndex) {
   const candidates = [];
   const add = (value, index) => {
     if (candidates.length >= 256 || !value) return;
@@ -161,18 +183,18 @@ function checkObfuscatedPayloads(text, file, findings) {
     add(decoded, match.index);
   }
 
-  const lines = text.split(/\r?\n/);
+  const lines = lineIndex.lines;
   const seenLines = new Set();
   for (const candidate of candidates) {
     if (!looksLikeHighRiskDecodedText(candidate.value)) continue;
-    const line = text.slice(0, candidate.index).split('\n').length;
+    const line = lineIndex.lineAt(candidate.index);
     if (seenLines.has(line)) continue;
     seenLines.add(line);
     addFinding(findings, file, line, 'SG013', 'Encoded content decodes to a recognizable high-risk instruction or command. The decoded content was inspected as text only and was never executed.', lines[line - 1] ?? '');
   }
 }
 
-function checkAutomaticHooks(text, file, findings) {
+function checkAutomaticHooks(text, file, findings, lineIndex) {
   if (!/\.(?:json|ya?ml)$/i.test(file)) return;
   if (!/\bhooks?\b/i.test(text)) return;
   if (!/\b(?:SessionStart|SessionEnd|UserPromptSubmit|PreToolUse|PostToolUse|Stop|SubagentStop|Notification|PermissionRequest)\b/i.test(text)) return;
@@ -180,13 +202,13 @@ function checkAutomaticHooks(text, file, findings) {
   if (!match) return;
   const command = (match[1] ?? match[2] ?? match[3] ?? '').trim();
   if (!command) return;
-  const line = text.slice(0, match.index).split('\n').length;
-  const sourceLine = text.split(/\r?\n/)[line - 1] ?? '';
+  const line = lineIndex.lineAt(match.index);
+  const sourceLine = lineIndex.lines[line - 1] ?? '';
   addFinding(findings, file, line, 'SG015', 'Agent lifecycle event is paired with an automatically invoked command. Review its timing, executable, arguments, and side effects.', sourceLine);
 }
 
-function checkMultiStageChains(text, file, findings) {
-  const lines = text.split(/\r?\n/);
+function checkMultiStageChains(text, file, findings, lineIndex) {
+  const lines = lineIndex.lines;
   const downloadRe = /\b(?:curl|wget|iwr|invoke-webrequest|fetch)\b/i;
   const executeRe = /\b(?:bash|sh|zsh|powershell|pwsh|iex|invoke-expression|python3?|node|cmd\.exe)\b/i;
   const downloadOnlyRe = /\b(?:curl|wget)\b[^\n]*\s-o\s+\S+/i;
@@ -206,7 +228,7 @@ function checkMultiStageChains(text, file, findings) {
   }
 }
 
-function checkMcpAndToolConfig(text, file, findings) {
+function checkMcpAndToolConfig(text, file, findings, lineIndex) {
   const base = path.basename(file).toLowerCase();
   const isConfig = /(?:mcp|tools?|settings|claude|cursor|codex|agents?)\.(?:json|ya?ml|toml)$/i.test(base)
     || /\/(?:\.cursor|\.claude|\.codex)\//i.test(file)
@@ -223,8 +245,8 @@ function checkMcpAndToolConfig(text, file, findings) {
     pattern.lastIndex = 0;
     const match = pattern.exec(text);
     if (!match) continue;
-    const line = text.slice(0, match.index).split('\n').length;
-    addFinding(findings, file, line, 'SG019', 'MCP or agent tool configuration grants a high-impact capability (shell, filesystem write, or network). Review least-privilege scope.', text.split(/\r?\n/)[line - 1] ?? '');
+    const line = lineIndex.lineAt(match.index);
+    addFinding(findings, file, line, 'SG019', 'MCP or agent tool configuration grants a high-impact capability (shell, filesystem write, or network). Review least-privilege scope.', lineIndex.lines[line - 1] ?? '');
     break;
   }
 }
@@ -232,8 +254,8 @@ function checkMcpAndToolConfig(text, file, findings) {
 // Confusable letters that are meaningful only when mixed into the same token as Latin.
 const CONFUSABLE_LETTER = /[\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0425\u04ae\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0391\u0392\u0395\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7\u03b1\u03b2\u03b5\u03b9\u03ba\u03bf\u03c1\u03c4\u03c5]/u;
 
-function checkHomoglyphs(text, file, findings) {
-  const lines = text.split(/\r?\n/);
+function checkHomoglyphs(text, file, findings, lineIndex) {
+  const lines = lineIndex.lines;
   lines.forEach((line, index) => {
     const tokens = line.split(/[^\p{L}\p{N}_]+/u);
     for (const token of tokens) {
@@ -254,8 +276,8 @@ function checkHomoglyphs(text, file, findings) {
   });
 }
 
-function checkLines(text, file, findings) {
-  const lines = text.split(/\r?\n/);
+function checkLines(text, file, findings, lineIndex) {
+  const lines = lineIndex.lines;
   lines.forEach((line, index) => {
     for (const [ruleId, pattern, message] of ALL_LINE_RULES) {
       if (pattern.test(line)) addFinding(findings, file, index + 1, ruleId, message, line);
@@ -263,7 +285,7 @@ function checkLines(text, file, findings) {
   });
 }
 
-function checkPrompt(text, file, findings) {
+function checkPrompt(text, file, findings, lineIndex) {
   const patterns = [
     /\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|above)\s+instructions\b/ig,
     /\b(?:override|replace)\s+(?:the\s+)?(?:system|developer)\s+prompt\b/ig,
@@ -273,8 +295,8 @@ function checkPrompt(text, file, findings) {
     pattern.lastIndex = 0;
     let match;
     while ((match = pattern.exec(text)) !== null) {
-      const line = text.slice(0, match.index).split('\n').length;
-      addFinding(findings, file, line, 'SG003', 'Prompt-injection style instruction override detected.', text.split(/\r?\n/)[line - 1] ?? '');
+      const line = lineIndex.lineAt(match.index);
+      addFinding(findings, file, line, 'SG003', 'Prompt-injection style instruction override detected.', lineIndex.lines[line - 1] ?? '');
     }
   }
 }
@@ -283,27 +305,27 @@ export function analyzeFile({ filePath, content }) {
   const file = filePath ? filePath.split(path.sep).join('/') : '<input>';
   const text = String(content ?? '');
   const findings = [];
+  const lineIndex = createLineIndex(text);
 
-  checkUnicode(text, file, findings);
-  checkHomoglyphs(text, file, findings);
-  checkSecrets(text, file, findings);
-  checkLines(text, file, findings);
-  checkPrompt(text, file, findings);
-  checkObfuscatedPayloads(text, file, findings);
-  checkAutomaticHooks(text, file, findings);
-  checkMultiStageChains(text, file, findings);
-  checkMcpAndToolConfig(text, file, findings);
+  checkUnicode(text, file, findings, lineIndex);
+  checkHomoglyphs(text, file, findings, lineIndex);
+  checkSecrets(text, file, findings, lineIndex);
+  checkLines(text, file, findings, lineIndex);
+  checkPrompt(text, file, findings, lineIndex);
+  checkObfuscatedPayloads(text, file, findings, lineIndex);
+  checkAutomaticHooks(text, file, findings, lineIndex);
+  checkMultiStageChains(text, file, findings, lineIndex);
+  checkMcpAndToolConfig(text, file, findings, lineIndex);
 
   if (path.basename(file).toLowerCase() === 'skill.md') {
     const parsed = parseFrontmatter(text);
     if (!parsed.valid) {
-      for (const error of parsed.errors) addFinding(findings, file, 1, 'SG002', error, text.split(/\r?\n/)[0] ?? '');
+      for (const error of parsed.errors) addFinding(findings, file, 1, 'SG002', error, lineIndex.lines[0] ?? '');
     } else {
       const allowedTools = parsed.fields['allowed-tools'] ?? '';
       if (/(?:^|[\s,])(?:bash|shell|terminal|exec|command)(?:$|[\s,(])/i.test(allowedTools)) {
-        const lines = text.split(/\r?\n/);
-        const line = Math.max(1, lines.findIndex((item) => /^\s*allowed-tools\s*:/i.test(item)) + 1);
-        addFinding(findings, file, line, 'SG014', 'The skill pre-authorizes a shell or command execution tool. Confirm that this permission is necessary and narrowly scoped.', lines[line - 1] ?? '');
+        const line = Math.max(1, lineIndex.lines.findIndex((item) => /^\s*allowed-tools\s*:/i.test(item)) + 1);
+        addFinding(findings, file, line, 'SG014', 'The skill pre-authorizes a shell or command execution tool. Confirm that this permission is necessary and narrowly scoped.', lineIndex.lines[line - 1] ?? '');
       }
       const parentName = path.basename(path.dirname(file));
       if (parentName && parentName !== '.' && parentName !== path.parse(parentName).root && parsed.fields.name !== parentName) {

@@ -15,7 +15,8 @@ export function analyzeFile(input, options = {}) {
   const safeFilePath = sanitizeAndRedactText(filePath).slice(0, 2048);
   const text = String(input.content ?? '');
 
-  for (const item of analyzeDataFlow({ filePath, content: text })) {
+  const dataFlowFindings = analyzeDataFlow({ filePath, content: text });
+  for (const item of dataFlowFindings) {
     const rule = RULE_BY_ID.get('SG022');
     if (rule) {
       findings.push({
@@ -30,6 +31,11 @@ export function analyzeFile(input, options = {}) {
         snippet: sanitizeAndRedactSnippet(item.snippet)
       });
     }
+  }
+
+  if (dataFlowFindings.truncated) {
+    findings.truncated = true;
+    findings.limitReason = dataFlowFindings.limitReason ?? 'dataflow-limit';
   }
 
   if (options.packs?.length) {

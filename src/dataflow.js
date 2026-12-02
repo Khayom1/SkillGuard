@@ -7,7 +7,6 @@
 const JS_SOURCE = /\b(?:process\.env(?:\.[A-Za-z0-9_]+|\[[^\]]+\])|Deno\.env\.get\s*\(|os\.environ(?:\[[^\]]+\]|\.get\s*\()|os\.getenv\s*\()/;
 const JS_ASSIGN = /(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;\n]+)/g;
 const PY_ASSIGN = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/gm;
-
 const SINK_PATTERNS = [
   /\bfetch\s*\(/,
   /\baxios\.(?:get|post|put|delete|request)\s*\(/,
@@ -21,10 +20,9 @@ const SINK_PATTERNS = [
   /\bcurl\b/,
   /\bwget\b/
 ];
-
-function lineNumber(text, index) {
-  return text.slice(0, index).split('\n').length;
-}
+const IDENTIFIER = /[A-Za-z_][A-Za-z0-9_]*/g;
+export const MAX_TAINTED_IDENTIFIERS = 256;
+const MAX_IDENTIFIERS_PER_LINE = 10000;
 
 function isJsOrTs(filePath) {
   return /\.(?:js|mjs|cjs|ts|tsx|jsx)$/i.test(filePath);
@@ -36,67 +34,76 @@ function isPython(filePath) {
 
 function collectTaintedNames(text, language) {
   const tainted = new Set();
-  // Direct sources count as tainted expressions too
-  if (language === 'js') {
-    let match;
-    const assign = new RegExp(JS_ASSIGN.source, 'g');
-    while ((match = assign.exec(text)) !== null) {
-      const [, name, expr] = match;
-      if (JS_SOURCE.test(expr) || /(?:secret|token|password|api[_-]?key|credential)/i.test(expr)) {
+  const assignment = language === 'js' ? new RegExp(JS_ASSIGN.source, 'g') : new RegExp(PY_ASSIGN.source, 'gm');
+  let truncated = false;
+  let match;
+  while ((match = assignment.exec(text)) !== null) {
+    const [, name, expression] = match;
+    if (JS_SOURCE.test(expression) || /(?:secret|token|password|api[_-]?key|credential)/i.test(expression)) {
+      if (!tainted.has(name)) {
+        if (tainted.size >= MAX_TAINTED_IDENTIFIERS) {
+          truncated = true;
+          break;
+        }
         tainted.add(name);
       }
     }
-  } else if (language === 'py') {
-    let match;
-    const assign = new RegExp(PY_ASSIGN.source, 'gm');
-    while ((match = assign.exec(text)) !== null) {
-      const [, name, expr] = match;
-      if (JS_SOURCE.test(expr) || /(?:secret|token|password|api[_-]?key|credential)/i.test(expr)) {
-        tainted.add(name);
-      }
-    }
+    if (match[0].length === 0) assignment.lastIndex += 1;
   }
-  return tainted;
+  return { tainted, truncated };
 }
 
 /**
  * @returns {Array<{ line: number, message: string, snippet: string }>}
  */
 export function analyzeDataFlow({ filePath, content }) {
-  if (!filePath || !content) return [];
+  const findings = [];
+  findings.truncated = false;
+  findings.limitReason = null;
+  if (!filePath || !content) return findings;
   const language = isJsOrTs(filePath) ? 'js' : isPython(filePath) ? 'py' : null;
-  if (!language) return [];
+  if (!language) return findings;
 
   const text = String(content);
   const lines = text.split(/\r?\n/);
-  const tainted = collectTaintedNames(text, language);
-  const findings = [];
+  const collected = collectTaintedNames(text, language);
+  const tainted = collected.tainted;
+  if (collected.truncated) {
+    findings.truncated = true;
+    findings.limitReason = 'tainted-identifier-limit';
+  }
 
   lines.forEach((line, index) => {
     const isSink = SINK_PATTERNS.some((re) => re.test(line));
     if (!isSink) return;
 
-    // Source and sink on same line
     if (JS_SOURCE.test(line) || /(?:secret|token|password|api[_-]?key)/i.test(line)) {
       findings.push({
         line: index + 1,
         message: 'Possible data-flow: secret/environment source reaches a network or execution sink on the same line.',
-        snippet: line
+        snippet: line.slice(0, 180)
       });
       return;
     }
 
-    for (const name of tainted) {
-      const use = new RegExp(`(?:^|[^A-Za-z0-9_])${name}(?:[^A-Za-z0-9_]|$)`);
-      if (use.test(line)) {
-        findings.push({
-          line: index + 1,
-          message: `Possible data-flow: identifier "${name}" (assigned from env/secret-like source) reaches a network or execution sink.`,
-          snippet: line
-        });
-        break;
+    const identifiers = [];
+    IDENTIFIER.lastIndex = 0;
+    let match;
+    while ((match = IDENTIFIER.exec(line)) !== null) {
+      identifiers.push(match[0]);
+      if (identifiers.length > MAX_IDENTIFIERS_PER_LINE) {
+        findings.truncated = true;
+        findings.limitReason ??= 'dataflow-token-limit';
+        return;
       }
     }
+    const matchedName = identifiers.find((name) => tainted.has(name));
+    if (!matchedName) return;
+    findings.push({
+      line: index + 1,
+      message: 'Possible data-flow: identifier "' + matchedName + '" (assigned from env/secret-like source) reaches a network or execution sink.',
+      snippet: line.slice(0, 180)
+    });
   });
 
   return findings;
