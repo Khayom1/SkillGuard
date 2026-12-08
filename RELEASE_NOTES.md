@@ -27,7 +27,7 @@ SkillGuard 0.3.0 hardens project governance, documentation, and operational read
 
 ### Author
 **Khayom Abdurahmonov**  
-https://github.com/Khayom1 · https://khayom1.github.io/ · https://veyrost.is-a.dev/
+https://github.com/Khayom1 · https://khayom1.github.io/Khayom1/ · https://veyrost.com/
 
 ## Install
 

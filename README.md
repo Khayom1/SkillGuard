@@ -297,7 +297,7 @@ MIT License. See [LICENSE](LICENSE).
 
 Created and maintained by **[Khayom Abdurahmonov](https://github.com/Khayom1)**
 
-[GitHub](https://github.com/Khayom1) · [Repository](https://github.com/Khayom1/SkillGuard) · [VEYROST](https://veyrost.is-a.dev/) · [Profile](https://khayom1.github.io/)
+[GitHub](https://github.com/Khayom1) · [Repository](https://github.com/Khayom1/SkillGuard) · [VEYROST](https://veyrost.com/) · [Profile](https://khayom1.github.io/Khayom1/)
 
 *Inspect the skill. Understand the risk. Keep control.*
 
