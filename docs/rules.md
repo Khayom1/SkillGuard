@@ -27,6 +27,8 @@ SkillGuard uses transparent, pattern-based rules. Every alert includes a stable 
 | SG021 | High      | Unverified remote package installs (`pip install https://…`, npm from raw/git/tarball, streamed package managers) |
 | SG022 | High      | Intra-file data-flow from env/secret-like assignments to a network or execution sink in JS/TS/Python |
 
+For SG005, the specific Anthropic key pattern takes precedence over the generic `sk-` key pattern when both would match the same token. The generic fallback still applies to other key-like values. These are heuristic detections, not credential validation.
+
 ## Scoring
 
 The score starts at 100 and subtracts:
