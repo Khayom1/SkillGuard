@@ -59,9 +59,9 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at the repository
-maintainer contact channels (GitHub Security advisory or private contact via
-the profile). All complaints will be reviewed and investigated promptly and
+reported privately to the [maintainer](https://github.com/Khayom1). If a
+private contact is not listed, ask for a confidential channel without posting
+incident details publicly. All complaints will be reviewed and investigated promptly and
 fairly.
 
 All community leaders are obligated to respect the privacy and security of the

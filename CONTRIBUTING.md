@@ -2,7 +2,7 @@
 
 Thank you for your interest in improving SkillGuard. This project prioritizes correctness, explainability, privacy, and reproducible evidence over feature count.
 
-Please read this document carefully before opening a pull request.
+Start with the [quick start](README.md#quick-start) and check [existing issues](https://github.com/Khayom1/SkillGuard/issues) and [open pull requests](https://github.com/Khayom1/SkillGuard/pulls) before starting a change. A small documentation correction or a reproducible, sanitized bug report is welcome.
 
 ## Code of Conduct
 
@@ -15,11 +15,10 @@ Participation is governed by the [Contributor Covenant Code of Conduct](CODE_OF_
 - Before opening a pull request, run the full verification suite:
 
 ```bash
-npm test
-npm run check
-npm run benchmark
-npm pack --dry-run
+npm run verify
 ```
+
+This runs `npm test`, `npm run check`, `npm run benchmark` and `npm pack --dry-run`. Include your commit SHA, Node version and results in the PR. For package changes, also follow the [local release checks](docs/release.md#verify-the-candidate).
 
 ## Pull Request Process
 
@@ -84,4 +83,4 @@ Maintainers evaluate contributions against:
 
 ## Questions
 
-Open a discussion or issue for design questions before investing significant implementation effort on large changes.
+For larger design changes, [open a feature request](https://github.com/Khayom1/SkillGuard/issues/new?template=feature_request.yml) before investing significant implementation effort.

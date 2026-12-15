@@ -1,52 +1,43 @@
-# Release and npm publishing
+# Release checklist
 
-SkillGuard is prepared for npm publishing under the package name `skillguard-ai`. Current version: **0.3.0**.
+**Publishing a GitHub Release starts the npm publish workflow.** Do not publish a Release to test the workflow. A branch, pull request or local package does not publish to npm.
 
-## Prerequisites before the first public npm publish
+## Verify the candidate
 
-1. Confirm that the npm package name `skillguard-ai` is available and controlled by the project maintainer. Package names are permanent once published.
-2. Create or sign in to the npm account that will own the package.
-3. In npm package settings, configure **Trusted Publishing** for GitHub Actions:
-   - Owner: `Khayom1`
-   - Repository: `SkillGuard`
-   - Workflow: `publish.yml`
-   - Environment: leave empty unless an environment is explicitly configured in the workflow.
-4. Confirm that GitHub Actions can allocate a hosted runner and that the CI workflow passes on the release commit.
+Use a clean checkout of the exact candidate commit. Record the commit, Node.js and npm versions, and the CI run for that revision. Confirm the version in `package.json`, the quoted `version` in `CITATION.cff`, the changelog entry, security support table and README agree. Verify the proposed tag is `v` followed by the package version and does not already exist.
 
-## Publishing a release
+Run these checks from the repository root (Bash). They create an isolated local install, not a registry release:
 
-1. Set the version in `package.json` and `CITATION.cff` to the **same** value. The CLI, scan reports, and integrity locks read the version from package metadata.
-2. Update `CHANGELOG.md` with user-visible changes.
-3. Create a GitHub Release whose tag matches the package version (example: tag `v0.3.0` for version `0.3.0`).
-4. Run the full local verification suite on the release commit:
+```bash
+set -eu
+git rev-parse HEAD
+test -z "$(git status --porcelain)"
+node --version
+npm --version
+npm run verify
+work=$(mktemp -d)
+archive=$(npm pack --ignore-scripts --silent --pack-destination "$work")
+tar -tzf "$work/$archive"
+npm install --offline --ignore-scripts --no-audit --no-fund --prefix "$work/consumer" "$work/$archive"
+bin="$work/consumer/node_modules/.bin/skillguard"
+test "$("$bin" --version)" = "$(node -p "require('./package.json').version")"
+"$bin" "$work/consumer/node_modules/skillguard-ai/examples/safe-skill" --format json
+```
 
-   ```bash
-   npm run verify
-   ```
+- Check the [expected summary](../README.md#quick-start) and the exit code. Inspect the archive for missing documentation, examples and license files, unexpected private material or unrelated fixtures. Delete only the temporary directory you created when finished.
+- Require passing [CI](https://github.com/Khayom1/SkillGuard/actions/workflows/ci.yml) on the same SHA. A clean local package is not evidence of registry access or publication.
 
-   This executes tests, syntax checks, the synthetic benchmark, and a package dry-run.
-5. Publishing the GitHub Release triggers `.github/workflows/publish.yml`.
-6. The workflow verifies that the tag version matches both `package.json` and `CITATION.cff`, then runs `prepublishOnly` (tests + checks + benchmark) and publishes with npm provenance.
+## Before authorizing publication
 
-## Important rules
+1. Confirm the package name, owner and publishing rights directly with npm. An empty registry lookup does not prove ownership or availability. If the first publication needs account setup or approval, stop for the maintainer.
+2. Verify [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions: owner `Khayom1`, repository `SkillGuard`, workflow `publish.yml`, no environment unless the workflow declares one. Check the runner's actual Node.js and npm versions against npm's current requirements (at least Node.js 22.14.0 and npm 11.5.1). Selecting Node.js 22 alone does not verify the npm version.
+3. Review the [publish workflow](https://github.com/Khayom1/SkillGuard/blob/main/.github/workflows/publish.yml) at the candidate commit. Verify the tagged checkout, read-only contents permission, OIDC permission and provenance settings. Do not put credentials in source, logs or a pull request.
+4. Stop if any check is missing. Obtain explicit maintainer approval for the exact commit, version, package and public release.
 
-- Do not publish while the test suite or CI is failing or unverified.
-- Do not publish a package under a name you do not control.
-- Do not store an npm access token in the repository. Trusted Publishing uses GitHub’s OIDC identity.
-- Once a version is published, do not overwrite it. Increment the package version for every subsequent release.
-- Prefer pinning the GitHub Action to a full commit SHA of a reviewed release for production supply-chain hardening.
+## After approval only
 
-## Version consistency checklist
+Publish the GitHub Release against the verified tag and commit. The workflow checks the tag and citation against package metadata and runs `npm publish --provenance --access public`. The package's `prepublishOnly` runs tests, syntax checks and the synthetic benchmark.
 
-Before tagging:
+Check the workflow outcome, registry version, integrity and provenance against the source commit before announcing availability. If the workflow fails, check the registry before retrying: a GitHub Release and an npm publication are separate outcomes. Never overwrite a published version.
 
-- [ ] `package.json` version
-- [ ] `CITATION.cff` version
-- [ ] `CHANGELOG.md` entry for the version
-- [ ] `SECURITY.md` supported versions updated
-- [ ] README version badge updated
-- [ ] Git tag `vX.Y.Z` matches the package version
-
-## Maintainer
-
-**Khayom Abdurahmonov** — [github.com/Khayom1](https://github.com/Khayom1)
+Maintainer: [Khayom Abdurahmonov](https://github.com/Khayom1).

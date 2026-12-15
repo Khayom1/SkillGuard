@@ -4,15 +4,15 @@
 
 # SkillGuard
 
-**Security gate for AI agent skills.**
+**Offline static analysis for AI agent skills.**
 
-Inspect complete skill bundles before an agent installs or executes them. Detect prompt injection, secrets, reverse shells, destructive commands, hidden Unicode, multi-stage install chains, MCP tool risk, and supply-chain patterns — without ever running the content under inspection.
+Review a skill before you install it. SkillGuard reads its instructions, scripts and configuration without running them. It flags suspicious patterns, explains each finding and reports any gaps in coverage.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-65d6b4?style=for-the-badge)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Zero dependencies](https://img.shields.io/badge/runtime%20dependencies-0-4f9bdb?style=for-the-badge)](package.json)
-[![CI](https://img.shields.io/github/actions/workflow/status/Khayom1/SkillGuard/ci.yml?branch=main&style=for-the-badge&label=CI)](.github/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.3.0-blue?style=for-the-badge)](CHANGELOG.md)
+[![CI](https://img.shields.io/github/actions/workflow/status/Khayom1/SkillGuard/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Khayom1/SkillGuard/actions/workflows/ci.yml)
+[![Source version](https://img.shields.io/badge/source-0.3.0-blue?style=for-the-badge)](CHANGELOG.md)
 
 **Offline-first · Explainable · CI-native · Zero runtime dependencies · Never executes scanned content**
 
@@ -21,6 +21,22 @@ Inspect complete skill bundles before an agent installs or executes them. Detect
 </div>
 
 ---
+
+## Quick start
+
+Use the source checkout with Node.js 18 or newer. No global install, API key or dependency download is needed to try the example.
+
+```bash
+git clone https://github.com/Khayom1/SkillGuard.git
+cd SkillGuard
+git rev-parse HEAD
+node src/cli.js --version
+node src/cli.js examples/safe-skill --format json
+```
+
+For the [included example](examples/safe-skill/SKILL.md), expect exit code `0` and these fields in `summary`: `filesScanned: 1`, `complete: true`, `skipped: 0`, `findings: 0`. This checks the CLI, not the safety of other skills.
+
+**Source status:** `skillguard-ai` is the package name in [package.json](package.json). The CLI reports its source version, currently `0.3.0`. The checkout also contains [unreleased changes](CHANGELOG.md#unreleased), so include the commit SHA when reporting results. A source version does not establish a [GitHub release](https://github.com/Khayom1/SkillGuard/releases) or an npm publication.
 
 ## Why SkillGuard exists
 
@@ -62,7 +78,7 @@ These constraints are non-negotiable design principles, not optional features.
 
 ## Detection coverage
 
-SkillGuard currently ships **22 rule families** (SG001–SG022).
+The source tree includes **22 rule families** (SG001–SG022).
 
 | Rule   | Severity  | Detection |
 |--------|-----------|-----------|
@@ -95,15 +111,9 @@ Full rule reference: [docs/rules.md](docs/rules.md).
 
 The numeric score starts at 100 and subtracts weighted points by severity (critical −35, high −20, medium −9, low −3). The score is a prioritization aid only. It is **not** a probability, confidence value, or safety certification.
 
-## Quick start
+## Using the CLI
 
-**Requirements:** Node.js 18 or newer.
-
-```bash
-git clone https://github.com/Khayom1/SkillGuard.git
-cd SkillGuard
-npm install -g .
-```
+The following examples use `skillguard`. Replace it with `node src/cli.js` from the repository root, or optionally install the reviewed checkout globally with `npm install -g .`.
 
 Scan a single skill:
 
@@ -139,8 +149,6 @@ No API key. No runtime dependencies. No network access required for scanning.
 ## Custom rule packs
 
 Load an offline JSON rule pack with `skillguard ./my-skill --pack ./packs/example-extra.json`. A pack is limited to 2 MiB and 50 rules; up to 10 packs and 100 combined rules may be loaded. Patterns are limited to 512 characters each and 16 KiB in total. Rule IDs must be unique and cannot reuse built-in IDs. Only unique `i`, `m`, `s`, and `u` flags are supported; stateful flags, lookarounds, backreferences, nested quantified groups, quantified alternations, and multiple unbounded quantifiers are rejected. These restrictions reduce common regex backtracking risks but do not prove every accepted expression is linear-time. See [rule authoring](docs/rule-authoring.md).
-
-> **Package:** `skillguard-ai` **v0.3.0** (detection upgrades in tree are listed under **Unreleased** in the changelog until the next version bump).
 
 ## Example report
 
@@ -199,7 +207,7 @@ jobs:
 | `upload-sarif` | `false`            | Upload SARIF to GitHub Code Scanning |
 | `sarif-file`   | `skillguard.sarif` | Output path for the SARIF report |
 
-For Code Scanning upload, grant `security-events: write` and set `upload-sarif: 'true'`. Prefer pinning to a release tag or full commit SHA in production. See [docs/github-action.md](docs/github-action.md).
+For Code Scanning upload, grant `security-events: write` and set `upload-sarif: 'true'`. For production, replace `@main` with a reviewed full commit SHA. See [docs/github-action.md](docs/github-action.md).
 
 ## Integrity lock
 
@@ -250,17 +258,13 @@ By default, any skipped item renders the scan incomplete (exit 2). Use `--allow-
 
 ## Development and verification
 
-```bash
-git clone https://github.com/Khayom1/SkillGuard.git
-cd SkillGuard
+From a source checkout, run:
 
-npm test
-npm run check
-npm run benchmark
+```bash
 npm run verify
 ```
 
-The project uses Node’s built-in test runner and maintains zero runtime dependencies. Benchmark methodology is documented in [docs/benchmark.md](docs/benchmark.md).
+This runs the Node.js tests, syntax checks, [synthetic benchmark](docs/benchmark.md) and an npm package dry run. The benchmark checks for regressions in known examples, not real-world accuracy. See [contributing](CONTRIBUTING.md) for review criteria and the [release checklist](docs/release.md) for package verification.
 
 ## Threat model and limitations
 
@@ -293,9 +297,7 @@ MIT License. See [LICENSE](LICENSE).
 
 <div align="center">
 
-**SkillGuard v0.3.0** · detection upgrades in progress (see Unreleased)
-
-Created and maintained by **[Khayom Abdurahmonov](https://github.com/Khayom1)**
+Created and maintained by **[Khayom Abdurahmonov](https://github.com/Khayom1)** · [Authors](AUTHORS)
 
 [GitHub](https://github.com/Khayom1) · [Repository](https://github.com/Khayom1/SkillGuard) · [VEYROST](https://veyrost.com/) · [Profile](https://khayom1.github.io/Khayom1/)
 

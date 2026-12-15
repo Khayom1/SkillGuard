@@ -1,49 +1,31 @@
-# SkillGuard v0.3.0
+# SkillGuard 0.3.0 source notes
 
-**Release date:** 2026-11-12  
-**Type:** Professional maturity & process release
+The [changelog](CHANGELOG.md) records this milestone on 2026-11-12. That date describes the source history, not a confirmed npm publication or GitHub Release.
 
-## Highlights
-
-SkillGuard 0.3.0 hardens project governance, documentation, and operational readiness. Detection rule behavior is unchanged; rule IDs SG001–SG017 remain stable.
+The milestone focused on project documentation and maintenance. Its rule set covered SG001–SG017. For later changes, see [Unreleased](CHANGELOG.md#unreleased) and the [current rule reference](docs/rules.md).
 
 ### Governance
 - Contributor Covenant Code of Conduct
 - Expanded Security Policy with supported versions and coordinated disclosure
 - SUPPORT guide
 - Structured PR, bug, and feature request templates
-- Professional CONTRIBUTING standards (offline / never-execute constraints)
+- Contribution guidelines (offline / never-execute constraints)
 
 ### Documentation
-- Production-grade README with core guarantees and precise limitations
+- README with core guarantees and precise limitations
 - Refined Threat Model, Architecture, Rules, Roadmap, Competitive Landscape
 - GitHub Action production hardening notes (SHA pinning, minimal permissions)
 - Release and Trusted Publishing checklist
 
 ### Engineering hygiene
 - CI concurrency and clearer step naming
-- Package metadata and published file list improved
+- Package metadata and file list improved
 - Version consistency across `package.json`, `CITATION.cff`, README, SECURITY, CHANGELOG
 
 ### Author
 **Khayom Abdurahmonov**  
 https://github.com/Khayom1 · https://khayom1.github.io/Khayom1/ · https://veyrost.com/
 
-## Install
+## Verify a checkout
 
-```bash
-git clone https://github.com/Khayom1/SkillGuard.git
-cd SkillGuard
-npm install -g .
-skillguard --version   # 0.3.0
-```
-
-## Verify
-
-```bash
-npm run verify
-```
-
-## Full changelog
-
-See [CHANGELOG.md](CHANGELOG.md).
+See the [quick start](README.md#quick-start) to run the current source and the [release checklist](docs/release.md) to verify a specific candidate. Cloning the default branch does not reproduce this historical milestone.

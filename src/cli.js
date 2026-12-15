@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from './version.js';
@@ -412,7 +413,23 @@ export async function run(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isCliEntryPoint() {
+  if (typeof import.meta.main === 'boolean') return import.meta.main;
+  // Older Node versions resolve the module behind an npm link but leave
+  // the link itself in argv. Compare the two paths after resolution.
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const here = fileURLToPath(import.meta.url);
+  if (path.resolve(entry) === here) return true;
+  try {
+    return realpathSync(entry) === here;
+  } catch {
+    // An importing host can supply a virtual or missing argv[1].
+    return false;
+  }
+}
+
+if (isCliEntryPoint()) {
   run().then((code) => { process.exitCode = code; }).catch((error) => {
     process.stderr.write(`SkillGuard: unexpected error: ${error.message}\n`);
     process.exitCode = 2;

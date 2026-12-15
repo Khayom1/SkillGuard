@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixes
+- Restore CLI execution through npm-linked commands. Previously, the linked command could exit successfully without printing a version or producing a report.
+
 ### Improvements
+- Include the documented safe example, integration examples, README illustration and citation metadata in the package. Match the citation version format required by the release workflow.
 - Use locale-independent UTF-16 code-unit ordering for directory enumeration, finding paths, and integrity-lock entries to keep generated output reproducible across host locales.
 
 ### Security
