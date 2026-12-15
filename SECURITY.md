@@ -1,23 +1,21 @@
 # Security Policy
 
-## Supported Versions
+## Supported source versions
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.3.x   | :white_check_mark: |
-| 0.2.x   | :white_check_mark: (security fixes only until 0.3 is established) |
-| < 0.2   | :x:                |
+The current development line identifies itself as `0.3.0`. It includes [unreleased changes](CHANGELOG.md#unreleased). Report the exact commit SHA as well as the CLI version. These source labels do not establish that a stable package has been published.
 
-Security fixes are applied to the latest released minor version first. Users are strongly encouraged to run the current stable release (**0.3.x**).
+| Source line | Support |
+| --- | --- |
+| 0.3.x | Current development line; fixes are applied here first |
+| 0.2.x | Security fixes only during the transition to 0.3 |
+| Earlier | Unsupported |
 
 ## Reporting a Vulnerability
 
 **Do not open a public GitHub issue for an undisclosed security vulnerability.**
 
-Please use one of the following channels:
-
-1. **Preferred**: GitHub Security Advisories — go to the repository **Security** tab and select **Report a vulnerability**.
-2. If the advisory feature is unavailable, contact the maintainer privately through the [GitHub profile](https://github.com/Khayom1).
+1. Check the [Security tab](https://github.com/Khayom1/SkillGuard/security). If **Report a vulnerability** is available, use that private form.
+2. Otherwise, use a verified private contact listed by the [maintainer](https://github.com/Khayom1), if available. If there is no private channel, ask only for a reporting address. Do not include details, attachments or logs in a public request.
 
 When reporting, please include:
 

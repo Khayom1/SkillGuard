@@ -5,8 +5,7 @@ authors:
   - family-names: Abdurahmonov
     given-names: Khayom
     website: "https://github.com/Khayom1"
-version: 0.3.0
-date-released: 2026-11-12
+version: "0.3.0"
 license: MIT
 repository-code: "https://github.com/Khayom1/SkillGuard"
 url: "https://github.com/Khayom1/SkillGuard"
