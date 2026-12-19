@@ -38,3 +38,12 @@ test('repeated provider-shaped and independent generic tokens remain detectable 
   assert.deepEqual(labels(text).sort(), ['API-key-like token', 'Anthropic API key', 'Anthropic API key']);
   assert.equal(sanitizeAndRedactSnippet(text), '[REDACTED] [REDACTED] [REDACTED]');
 });
+
+test('redaction preserves full coverage when provider-shaped synthetic tokens contain overlapping key-like spans', () => {
+  for (const prefixLength of [0, 5, 19, 20, 24, 40]) {
+    const synthetic = 'sk-ant-api03-' + 'H'.repeat(prefixLength) + '-sk-' + 'J'.repeat(30);
+    assert.ok(labels(synthetic).includes('Anthropic API key'));
+    assert.ok(sanitizeAndRedactText(synthetic) === '[REDACTED]');
+    assert.ok(sanitizeAndRedactSnippet('prefix ' + synthetic + ' suffix') === 'prefix [REDACTED] suffix');
+  }
+});
