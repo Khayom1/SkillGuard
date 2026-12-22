@@ -246,6 +246,8 @@ Run `verify` immediately before installation or deployment.
 | `--allow-skipped`      | off     | Permit success for skipped items only; never overrides analysis truncation |
 | `--no-color`           | off     | Disable terminal colors |
 
+With `--output FILE`, look for the report at the path you supplied. A relative path starts from your current working directory, not the directory you scanned. A successful scan that writes a report there does not print a separate confirmation. Use a fresh filename to keep an earlier report.
+
 ### Exit codes
 
 | Code | Meaning |
