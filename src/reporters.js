@@ -54,7 +54,9 @@ export function formatText(report, options = {}) {
   if (summary.analysisTruncated) lines.push(paint('INCOMPLETE ANALYSIS: safety budget reached (' + (summary.truncationReasons.join(', ') || 'unknown') + '); findings shown are partial (limit ' + summary.findingsLimit + ').', 'yellow', color));
   if (summary.skippedTruncated) lines.push(paint('Skipped-item details were capped; the skipped count above is the total.', 'yellow', color));
   lines.push('');
-  if (!report.findings.length) lines.push(paint('No findings matched SkillGuard rules.', 'green', color));
+  if (!report.findings.length) lines.push(summary.complete
+    ? paint('No findings matched SkillGuard rules.', 'green', color)
+    : paint('No findings matched in the content inspected. This scan is incomplete.', 'yellow', color));
   for (const item of report.findings) {
     const severityColor = item.severity === 'critical' || item.severity === 'high' ? 'red' : item.severity === 'medium' ? 'yellow' : 'cyan';
     lines.push(`${paint(item.severity.toUpperCase(), severityColor, color)} ${paint(item.ruleId, 'bold', color)} ${item.file}:${item.line}`);
@@ -98,7 +100,9 @@ export function toMarkdown(report) {
     if (report.provenance.contentHashesTruncated) lines.push('- Provenance hashes omitted: ' + report.provenance.contentHashesOmitted + ' (2,000-file cap).');
   }
   lines.push('');
-  if (!report.findings.length) lines.push('No findings matched SkillGuard rules.');
+  if (!report.findings.length) lines.push(summary.complete
+    ? 'No findings matched SkillGuard rules.'
+    : 'No findings matched in the content inspected. This scan is incomplete.');
   for (const item of report.findings) {
     lines.push('## ' + markdownInline(item.severity.toUpperCase()) + ' ' + markdownInline(item.ruleId));
     lines.push('');
