@@ -56,7 +56,9 @@ jobs:
 | `path`         | `.`                | Skill directory or file to scan |
 | `fail-on`      | `high`             | Severity threshold that fails the job (`critical`, `high`, `medium`, `low`, `none`) |
 | `upload-sarif` | `false`            | Upload the generated SARIF report to GitHub Code Scanning |
-| `sarif-file`   | `skillguard.sarif` | Path for the SARIF output file |
+| `sarif-file`   | `skillguard.sarif` | Relative `.sarif` output path inside the workspace |
+
+The Action writes a report even when upload is disabled. If you set a nested output path such as `reports/skillguard.sarif`, create the parent directory before the Action runs and choose a filename that does not already exist. The Action does not overwrite a workspace file.
 
 ## Production recommendations
 
