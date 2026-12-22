@@ -36,6 +36,8 @@ node src/cli.js examples/safe-skill --format json
 
 For the [included example](examples/safe-skill/SKILL.md), expect exit code `0` and these fields in `summary`: `filesScanned: 1`, `complete: true`, `skipped: 0`, `findings: 0`. This checks the CLI, not the safety of other skills.
 
+Run `node src/cli.js --help` to see the available commands and options. Help examples use the installed command name `skillguard`; from the checkout, use `node src/cli.js` instead.
+
 **Source status:** `skillguard-ai` is the package name in [package.json](package.json). The CLI reports its source version, currently `0.3.0`. The checkout also contains [unreleased changes](CHANGELOG.md#unreleased), so include the commit SHA when reporting results. A source version does not establish a [GitHub release](https://github.com/Khayom1/SkillGuard/releases) or an npm publication.
 
 ## Why SkillGuard exists
