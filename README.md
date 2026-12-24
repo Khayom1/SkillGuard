@@ -169,7 +169,9 @@ A clean report does **not** prove a skill is safe. The scanner's bounded static 
 | [Advanced features](docs/advanced.md) | [Developer integrations](docs/integrations.md) |
 | [GitHub Action](docs/github-action.md) | [Benchmark](docs/benchmark.md) |
 | [Release checklist](docs/release.md) | [Changelog](CHANGELOG.md) |
-| [Roadmap](docs/ROADMAP.md) | [Competitive landscape](docs/competitive-landscape.md) |
+| [Roadmap](docs/ROADMAP.md) | [Competitive landscape (2026-11-12 snapshot)](docs/competitive-landscape.md) |
+
+The dated competition snapshot predates the current ZIP, Markdown and reviewed-baseline support. See **Features** and the advanced guide for current source capabilities.
 
 ## Contributing
 
