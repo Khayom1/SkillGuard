@@ -4,7 +4,8 @@ export const SECRET_PATTERNS = [
   { regex: /\bASIA[0-9A-Z]{16}\b/g, label: 'AWS temporary access key ID' },
   { regex: /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g, label: 'GitHub token' },
   { regex: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, label: 'GitHub fine-grained token' },
-  { regex: /\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b/g, label: 'API-key-like token' },
+  // Prefer the specific Anthropic pattern when it covers the same token.
+  { regex: /\bsk-(?!ant-api\d{2}-[A-Za-z0-9_-]{20,}\b)(?:proj-)?[A-Za-z0-9_-]{24,}\b/g, label: 'API-key-like token', redactionRegex: /\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b/g },
   { regex: /\bsk-ant-api\d{2}-[A-Za-z0-9_-]{20,}\b/g, label: 'Anthropic API key' },
   { regex: /\b(?:xox[baprs]-)[A-Za-z0-9-]{10,}\b/g, label: 'Slack token' },
   { regex: /\bAIza[0-9A-Za-z_-]{35}\b/g, label: 'Google API key' },
@@ -35,9 +36,10 @@ function sanitizeSnippet(value) {
 
 function redactSecretValues(value) {
   let safeLine = value;
-  for (const { regex } of SECRET_PATTERNS) {
-    const flags = regex.flags.includes('g') ? regex.flags : regex.flags + 'g';
-    const redactor = new RegExp(regex.source, flags);
+  // Detection deduplication must not narrow the original redaction coverage.
+  for (const { regex, redactionRegex = regex } of SECRET_PATTERNS) {
+    const flags = redactionRegex.flags.includes('g') ? redactionRegex.flags : redactionRegex.flags + 'g';
+    const redactor = new RegExp(redactionRegex.source, flags);
     safeLine = safeLine.replace(redactor, '[REDACTED]');
   }
   return safeLine;
