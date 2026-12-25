@@ -210,11 +210,9 @@ export async function writeBaseline(filePath, document, options = {}) {
  */
 export function applyBaseline(findings, baselineDoc) {
   if (baselineDoc == null) return { active: findings, suppressed: [] };
-  if (!Array.isArray(baselineDoc.accepted)) {
-    throw new TypeError('Baseline accepted must be an array.');
-  }
-  if (baselineDoc.accepted.length === 0) return { active: findings, suppressed: [] };
+  // Validate before reading caller-controlled fields or taking the empty-baseline fast path.
   validateBaselineDocument(baselineDoc);
+  if (baselineDoc.accepted.length === 0) return { active: findings, suppressed: [] };
   const acceptedKeys = new Set(baselineDoc.accepted.map((item) => findingKey(item)));
   const active = [];
   const suppressed = [];
