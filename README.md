@@ -34,7 +34,7 @@ AI agent skills are more than documentation. They can contain instructions, exec
 
 ## Quick start
 
-Use a reviewed source checkout. Node.js 22 with current security updates is recommended for new users; the package declares Node.js 18 or newer as its minimum. No package installation is needed for this example.
+Use the reviewed [Khayom1/SkillGuard source checkout](https://github.com/Khayom1/SkillGuard). Node.js 22 with current security updates is recommended for new users; the package declares Node.js 18 or newer as its minimum. No package installation is needed for this example.
 
 ```bash
 git clone https://github.com/Khayom1/SkillGuard.git
@@ -58,7 +58,7 @@ Note: SkillGuard is rule-based static analysis, not proof that a skill is safe o
 
 The example exits with code 0. It demonstrates the scanner, not a guarantee about other skills.
 
-**Distribution status:** `skillguard-ai` is the package name in [package.json](package.json). Source version 0.3.0 includes [unreleased changes](CHANGELOG.md#unreleased); version output does not establish an npm publication or a GitHub release. Record your checkout SHA with any reported results. Examples here use the source command; the installed binary, when available, is named `skillguard`. Run `node src/cli.js --help` from the checkout. Help examples use the installed command name; replace it with `node src/cli.js` when working directly from source.
+**Distribution status:** `skillguard-ai` is the package name in [package.json](package.json). Source version 0.3.0 includes [unreleased changes](CHANGELOG.md#unreleased); version output does not establish an npm publication or a GitHub release. Record your checkout SHA with any reported results. Examples here use the source command. The bare `skillguard` command applies only after installing this reviewed checkout; similarly named packages or executables are not a substitute. Run `node src/cli.js --help` from the checkout. Help examples use the installed command name; replace it with `node src/cli.js` when working directly from source.
 
 ## Features
 
@@ -114,7 +114,7 @@ node src/cli.js examples/safe-skill --format json --output review.json
 
 A relative output path starts from your current working directory, not the scanned directory. A successful scan of this example writes the file without a separate confirmation on stdout. Choose a fresh filename to preserve an earlier report. See [advanced features](docs/advanced.md) for review baselines, custom packs and scan limits.
 
-**Languages:** This source version's command-line help, report interface and documentation are in English. Additional human-facing translations are planned. Machine-readable rule identifiers and report fields should remain stable across translations.
+**Languages:** Command-line help and human-readable reports are currently in English. A [Spanish quickstart for the source checkout](https://github.com/Khayom1/SkillGuard/blob/85db34e80b68649b888032a632ae4a2ae1eb2765/QUICKSTART.es.md) explains the existing English CLI and bundled example. It is a guide, not a translated CLI or a promise that the guide is included in the npm package. Additional human-facing translations are planned; machine-readable rule identifiers and report fields remain canonical.
 
 ## GitHub Action
 
