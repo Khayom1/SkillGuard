@@ -49,12 +49,13 @@ export function formatText(report, options = {}) {
   const { summary } = report;
   const lines = [];
   lines.push(`${paint('SkillGuard', 'bold', color)} ${paint('Security audit', 'gray', color)}`);
-  lines.push(`${paint(`${summary.score}/100`, summary.score >= 80 ? 'green' : summary.score >= 60 ? 'yellow' : 'red', color)}  Grade ${summary.grade}  ·  ${summary.filesScanned} files  ·  ${summary.findings} findings`);
+  const rating = summary.score === null ? paint('Score unavailable · no files inspected', 'yellow', color) : `${paint(`${summary.score}/100`, summary.score >= 80 ? 'green' : summary.score >= 60 ? 'yellow' : 'red', color)}  Grade ${summary.grade}`;
+  lines.push(`${rating}  ·  ${summary.filesScanned} files  ·  ${summary.findings} findings`);
   lines.push(`Critical ${summary.critical}  High ${summary.high}  Medium ${summary.medium}  Low ${summary.low}  ·  ${summary.skipped} skipped  ·  ${summary.complete ? 'complete' : 'incomplete'}`);
   if (summary.analysisTruncated) lines.push(paint('INCOMPLETE ANALYSIS: safety budget reached (' + (summary.truncationReasons.join(', ') || 'unknown') + '); findings shown are partial (limit ' + summary.findingsLimit + ').', 'yellow', color));
   if (summary.skippedTruncated) lines.push(paint('Skipped-item details were capped; the skipped count above is the total.', 'yellow', color));
   lines.push('');
-  if (!report.findings.length) lines.push(paint('No findings matched SkillGuard rules.', 'green', color));
+  if (!report.findings.length && summary.filesScanned > 0) lines.push(paint('No findings matched SkillGuard rules.', 'green', color));
   for (const item of report.findings) {
     const severityColor = item.severity === 'critical' || item.severity === 'high' ? 'red' : item.severity === 'medium' ? 'yellow' : 'cyan';
     lines.push(`${paint(item.severity.toUpperCase(), severityColor, color)} ${paint(item.ruleId, 'bold', color)} ${item.file}:${item.line}`);
@@ -82,7 +83,7 @@ export function toMarkdown(report) {
   const lines = [];
   lines.push('# SkillGuard security audit');
   lines.push('');
-  lines.push('- Score: **' + summary.score + '/100** (grade ' + markdownInline(summary.grade) + ')');
+  lines.push(summary.score === null ? '- Score: **Unavailable** (no files inspected)' : '- Score: **' + summary.score + '/100** (grade ' + markdownInline(summary.grade) + ')');
   lines.push('- Files: ' + summary.filesScanned);
   lines.push('- Findings: ' + summary.findings + ' (critical ' + summary.critical + ', high ' + summary.high + ', medium ' + summary.medium + ', low ' + summary.low + ')');
   lines.push('- Skipped: ' + summary.skipped + ' · ' + (summary.complete ? 'complete' : 'incomplete'));
@@ -98,7 +99,7 @@ export function toMarkdown(report) {
     if (report.provenance.contentHashesTruncated) lines.push('- Provenance hashes omitted: ' + report.provenance.contentHashesOmitted + ' (2,000-file cap).');
   }
   lines.push('');
-  if (!report.findings.length) lines.push('No findings matched SkillGuard rules.');
+  if (!report.findings.length && summary.filesScanned > 0) lines.push('No findings matched SkillGuard rules.');
   for (const item of report.findings) {
     lines.push('## ' + markdownInline(item.severity.toUpperCase()) + ' ' + markdownInline(item.ruleId));
     lines.push('');
