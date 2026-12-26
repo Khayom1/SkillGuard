@@ -449,7 +449,7 @@ test('treats explicit truncation reasons as incomplete report metadata', () => {
 
 test('keeps reports complete when findings remain below their declared limit', () => {
   const normalized = normalizeReportForOutput({
-    summary: { complete: true, skipped: 0, findingsLimit: 2 },
+    summary: { filesScanned: 1, complete: true, skipped: 0, findingsLimit: 2 },
     findings: [{ ruleId: 'PACK.ONE', severity: 'low', message: 'One', file: 'a.md', line: 1 }],
     skipped: []
   });
