@@ -485,11 +485,12 @@ export function normalizeReportForOutput(report) {
     low: findings.filter((item) => item.severity === 'low').length
   };
   const rawScore = Number.isFinite(rawSummary.score) ? Math.round(rawSummary.score) : 100;
+  const filesScanned = Number.isSafeInteger(rawSummary.filesScanned) && rawSummary.filesScanned >= 0 ? rawSummary.filesScanned : 0;
   const summary = {
-    score: Math.min(100, Math.max(0, rawScore)),
-    grade: safeReportString(rawSummary.grade, 4, 'A') || 'A',
-    filesScanned: Number.isSafeInteger(rawSummary.filesScanned) && rawSummary.filesScanned >= 0 ? rawSummary.filesScanned : 0,
-    complete: rawSummary.complete === undefined ? skippedCount === 0 && !analysisTruncated && !skippedTruncated : rawSummary.complete === true && skippedCount === 0 && !analysisTruncated && !skippedTruncated,
+    score: filesScanned > 0 ? Math.min(100, Math.max(0, rawScore)) : null,
+    grade: filesScanned > 0 ? safeReportString(rawSummary.grade, 4, 'A') || 'A' : null,
+    filesScanned,
+    complete: filesScanned > 0 && (rawSummary.complete === undefined || rawSummary.complete === true) && skippedCount === 0 && !analysisTruncated && !skippedTruncated,
     skipped: skippedCount,
     skippedTruncated,
     findings: findings.length,
@@ -548,13 +549,14 @@ export function createReport({
   if (wasFindingsTruncated && !reasons.includes('findings')) reasons.push('findings');
   if (skippedTruncated && !reasons.includes('skipped-items')) reasons.push('skipped-items');
   const penalty = sorted.reduce((total, item) => total + (SCORE_PENALTY[item.severity] ?? 0), 0);
-  const score = Math.max(0, 100 - penalty);
+  const count = Number.isSafeInteger(filesScanned) && filesScanned >= 0 ? filesScanned : 0;
+  const score = count > 0 ? Math.max(0, 100 - penalty) : null;
   return {
     tool: 'SkillGuard', version: VERSION, root: safeReportString(root, 2048, '.') || '.',
     summary: {
-      score, grade: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 65 ? 'C' : score >= 45 ? 'D' : 'F',
-      filesScanned: Number.isSafeInteger(filesScanned) && filesScanned >= 0 ? filesScanned : 0,
-      complete: skipped.length === 0 && !wasAnalysisTruncated && !skippedTruncated,
+      score, grade: score === null ? null : score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 65 ? 'C' : score >= 45 ? 'D' : 'F',
+      filesScanned: count,
+      complete: count > 0 && skipped.length === 0 && !wasAnalysisTruncated && !skippedTruncated,
       skipped: skipped.length, skippedTruncated, findings: sorted.length,
       critical: sorted.filter((x) => x.severity === 'critical').length,
       high: sorted.filter((x) => x.severity === 'high').length,
