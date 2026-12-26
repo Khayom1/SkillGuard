@@ -106,6 +106,10 @@ This is an excerpt, not the complete report. A full report also includes finding
 
 The default failure threshold is `high`. A skipped input makes the scan incomplete by default. An explicit `--allow-skipped` can permit success for reviewed omissions, but the report still records incompleteness; analysis truncation still fails. Baseline creation rejects incomplete and truncated scans.
 
+**No inspected files:** A scan that inspects zero files is incomplete and exits with code 2, even with `--allow-skipped`. JSON reports use `summary.score: null` and `summary.grade: null`; SARIF uses `runs[0].properties.score: null`. Human-readable reports display an unavailable score instead of a clean rating.
+
+If you consume reports programmatically, check the process exit code, inspected-file count and completeness before treating a result as successful. In JavaScript, require `Number.isFinite(summary.score)` and a positive `summary.filesScanned` before doing score arithmetic; do not convert a null score to zero. A genuine numeric score of zero remains distinct from an unavailable score. Even a complete scan with no matching findings is not proof that a skill is safe.
+
 The `--output FILE` option saves reports to a separate destination instead of stdout. It cannot overwrite a scanned input or reserved artifact. For example, from the source root:
 
 ```bash
