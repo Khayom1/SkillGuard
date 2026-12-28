@@ -1,5 +1,7 @@
 # Changelog
 
+Version headings record source milestones. A version listed here or printed by the CLI does not by itself indicate a GitHub release or an npm publication. See the [README quick start](README.md#quick-start) for how to verify the source version.
+
 All notable changes to SkillGuard are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
