@@ -136,13 +136,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: Khayom1/SkillGuard@97bb9e1cfe8123ee5e260b0098bbe655041fac99
         with:
           path: ./skills
           fail-on: high
+          sarif-file: skillguard.sarif
+          upload-sarif: 'false'
 ```
 
-After input validation, the Action writes the local SARIF report when the scan and report-file write can proceed, even if upload is disabled. It refuses existing workspace output targets; a validation or write error may leave no report. The optional Code Scanning upload needs explicit `upload-sarif: 'true'` and `security-events: write`. Review report contents and your repository's Code Scanning settings before enabling upload.
+The Action uses Node from the caller's PATH; this example selects the maintained Node.js 22 line. Its SkillGuard commit corresponds to the nine-job CI run linked below, which exercised the local composite on the bundled benign example, not this remote-reference workflow. Review and update the pin deliberately. The checkout and setup-node version references above are mutable; pin those separately to reviewed full commits for a fully pinned caller.
+
+After input validation, the Action can write a fresh SARIF report in the runner workspace, even with upload disabled. It refuses existing output targets; a validation or write error may leave no report. A workspace file alone is neither a retained workflow artifact nor a Code Scanning upload. Keep upload off until report freshness and coverage, report visibility, and repository settings are independently reviewed.
 
 See [GitHub Action documentation](docs/github-action.md) for inputs, output destinations and production guidance.
 
@@ -155,6 +162,8 @@ SkillGuard's `lock` and `verify` commands record and compare regular-file SHA-25
 ## Verification and limitations
 
 The [CI run for source revision `97bb9e1`](https://github.com/Khayom1/SkillGuard/actions/runs/51229104045) completed all nine Node.js 18, 20 and 22 jobs across Linux, Windows and macOS. This is hosted test evidence for that revision, not a claim that every environment or skill is supported.
+
+**Current source evidence:** [main CI 51839809682](https://github.com/Khayom1/SkillGuard/actions/runs/51839809682) for `f3047aeaf932749c2a45a45a8b20554f11e1430e` recorded eight successful jobs and a cancelled Node 22/macOS job. Cancellation is not a passing check or evidence of a test assertion failure. Do not rely on a displayed rating when zero files were inspected; the reviewed CLI exits 2 for this condition.
 
 See the [benchmark guide](docs/benchmark.md) for synthetic regression checks and the [release checklist](docs/release.md) for artifact verification. Synthetic cases are not evidence of real-world detection accuracy.
 
