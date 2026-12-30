@@ -17,6 +17,7 @@ CLI
  ├─ Report model
  │   ├─ Terminal text
  │   ├─ JSON
+ │   ├─ Markdown
  │   └─ SARIF 2.1.0
  └─ Integrity commands
      ├─ SHA-256 lock creation
@@ -33,7 +34,7 @@ CLI
 | `src/frontmatter.js` | Lightweight required-field checks for Agent Skills metadata (not a full YAML parser) |
 | `src/scanner.js` | Stateless content analysis and report aggregation |
 | `src/rules.js` | Stable rule IDs, severity levels, descriptions, and score weights |
-| `src/reporters.js` | Human-readable, JSON, and SARIF serialization |
+| `src/reporters.js` | Serialization for terminal text, JSON, Markdown, and SARIF |
 | `src/integrity.js` | SHA-256 integrity locks and verification |
 | `src/version.js` | Version metadata sourced from package.json |
 | `src/index.js` | Public module exports |
